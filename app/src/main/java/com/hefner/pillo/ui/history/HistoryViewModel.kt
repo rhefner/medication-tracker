@@ -9,6 +9,7 @@ import com.hefner.pillo.domain.DayAdherence
 import com.hefner.pillo.domain.DoseLog
 import com.hefner.pillo.ui.util.TimeFmt
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,12 +23,20 @@ import java.time.format.DateTimeFormatter
 
 data class LogRow(val log: DoseLog, val dayLabel: String, val timeLabel: String)
 
+/** History list status filter (PRN = self-logged as-needed doses). */
+enum class StatusFilter { TAKEN, SKIPPED, SNOOZED, EXPIRED, PRN }
+
 data class HistoryState(
     val loading: Boolean = true,
     val streak: Int = 0,
     val percent: Int = 100,
     val rows: List<LogRow> = emptyList(),
     val clock24h: Boolean = false,
+    /** Active filters (null = show everything). */
+    val filterMedId: Long? = null,
+    val filterStatus: StatusFilter? = null,
+    /** (id, name) for every med present in history — drives the med filter chips. */
+    val medOptions: List<Pair<Long, String>> = emptyList(),
 )
 
 class HistoryViewModel(app: Application) : AndroidViewModel(app) {
@@ -41,6 +50,17 @@ class HistoryViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _snack = MutableSharedFlow<Snack>(extraBufferCapacity = 8)
     val snack: SharedFlow<Snack> = _snack
+
+    private val filterMedId = MutableStateFlow<Long?>(null)
+    private val filterStatus = MutableStateFlow<StatusFilter?>(null)
+
+    fun setMedFilter(medId: Long?) {
+        filterMedId.value = medId
+    }
+
+    fun setStatusFilter(filter: StatusFilter?) {
+        filterStatus.value = filter
+    }
 
     /** Undoes a dose action (scheduled or PRN — PRN rows key on their action millis). */
     fun undo(log: DoseLog) {
@@ -56,19 +76,33 @@ class HistoryViewModel(app: Application) : AndroidViewModel(app) {
         // percentage window stays 30 days via Adherence.windowDays).
         container.repository.observeLogsSince(0L),
         container.settings.flow,
-    ) { meds, logs, settings ->
+        filterMedId,
+        filterStatus,
+    ) { meds, logs, settings, medFilter, statusFilter ->
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val days: List<DayAdherence> = Adherence.windowDays(meds, logs, today, zone)
+        // Filters apply to the row list only; streak/adherence stay global.
+        val visible = logs.filter { log ->
+            (medFilter == null || log.medId == medFilter) &&
+                when (statusFilter) {
+                    null -> true
+                    StatusFilter.PRN -> log.prn
+                    else -> !log.prn && log.action.name == statusFilter.name
+                }
+        }
         HistoryState(
             loading = false,
             streak = Adherence.currentStreak(days),
             percent = Adherence.percent(days),
-            rows = logs.map { log ->
+            rows = visible.map { log ->
                 val at = Instant.ofEpochMilli(log.actionAt).atZone(zone)
                 LogRow(log, at.toLocalDate().format(dayFmt), TimeFmt.format(log.actionAt, settings.clock24h))
             },
             clock24h = settings.clock24h,
+            filterMedId = medFilter,
+            filterStatus = statusFilter,
+            medOptions = logs.map { it.medId to it.medName }.distinct().sortedBy { it.second },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryState())
 }

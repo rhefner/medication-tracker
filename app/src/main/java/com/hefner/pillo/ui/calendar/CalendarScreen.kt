@@ -196,6 +196,9 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                     SlotRow(
                         slot = slot,
                         clock24h = state.clock24h,
+                        // Past/future days are read-only badges; Take/Skip stay today-only so
+                        // backfills can't inflate adherence and future slots can't be pre-logged.
+                        actionsEnabled = state.selected == state.today,
                         onTake = { viewModel.setSlot(slot.med, slot.slotMillis, DoseAction.TAKEN) },
                         onSkip = { viewModel.setSlot(slot.med, slot.slotMillis, DoseAction.SKIPPED) },
                         onUndo = { viewModel.undo(slot.med.id, slot.slotMillis) },
@@ -210,6 +213,7 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
 private fun SlotRow(
     slot: CalSlot,
     clock24h: Boolean,
+    actionsEnabled: Boolean,
     onTake: () -> Unit,
     onSkip: () -> Unit,
     onUndo: () -> Unit,
@@ -243,8 +247,10 @@ private fun SlotRow(
             Text(label, color = color, style = MaterialTheme.typography.labelMedium)
             when (slot.status) {
                 SlotStatus.UPCOMING, SlotStatus.MISSED -> {
-                    TextButton(onClick = onTake) { Text("Take") }
-                    TextButton(onClick = onSkip) { Text("Skip") }
+                    if (actionsEnabled) {
+                        TextButton(onClick = onTake) { Text("Take") }
+                        TextButton(onClick = onSkip) { Text("Skip") }
+                    }
                 }
                 SlotStatus.TAKEN, SlotStatus.LATE, SlotStatus.SKIPPED -> {
                     TextButton(onClick = onUndo) { Text("Undo") }

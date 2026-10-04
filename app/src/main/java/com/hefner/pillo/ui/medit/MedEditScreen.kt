@@ -92,7 +92,9 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
             ) {
                 Button(
                     onClick = { vm.save() },
-                    enabled = form.loaded && form.name.isNotBlank(),
+                    // Always enabled while loaded: a blocked Save must explain itself,
+                    // not guess at a disabled state the user can't interpret.
+                    enabled = form.loaded,
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) { Text("Save") }
                 if (medId > 0) {
@@ -119,6 +121,13 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (vm.saveError != null) {
+                Text(
+                    vm.saveError.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             OutlinedTextField(
                 value = form.name,
                 onValueChange = { v -> vm.update { it.copy(name = v) } },

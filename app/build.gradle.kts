@@ -13,8 +13,8 @@ android {
         applicationId = "com.hefner.pillo"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "1.19.0-ux15"
+        versionCode = 21
+        versionName = "1.20.0-ux16"
     }
 
     buildTypes {

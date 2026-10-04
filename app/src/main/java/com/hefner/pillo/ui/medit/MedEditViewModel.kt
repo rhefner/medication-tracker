@@ -3,6 +3,9 @@ package com.hefner.pillo.ui.medit
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.hefner.pillo.PilloApp
 import com.hefner.pillo.data.MedicationEntity
 import com.hefner.pillo.data.SettingsStore
@@ -48,6 +51,10 @@ class MedEditViewModel(app: Application, private val medId: Long) : AndroidViewM
     private val _saved = MutableStateFlow(false)
     val saved: StateFlow<Boolean> = _saved.asStateFlow()
 
+    /** Surfaced as inline red error in the editor; cleared on any field change / save attempt. */
+    var saveError by mutableStateOf<String?>(null)
+        private set
+
     /** Live settings snapshot for the editor UI (clock format). */
     val settingsFlow: StateFlow<SettingsStore.Snapshot> = container.settings.flow
 
@@ -84,20 +91,22 @@ class MedEditViewModel(app: Application, private val medId: Long) : AndroidViewM
     }
 
     fun update(transform: (MedForm) -> MedForm) {
+        saveError = null
         _form.value = transform(_form.value)
     }
 
     fun save() {
+        saveError = null
         val f = _form.value
-        if (f.name.isBlank()) return
-        if (f.scheduleType == ScheduleType.WEEKLY && f.days.isEmpty()) return
+        if (f.name.isBlank()) { saveError = "Name is required"; return }
+        if (f.scheduleType == ScheduleType.WEEKLY && f.days.isEmpty()) { saveError = "Pick at least one day"; return }
         // Parse/validate raw text fields; surface errors instead of silently coercing.
         val amountVal = FormFields.parseAmount(f.amountText) ?: run {
-            _form.value = f.copy(); return
+            saveError = "Invalid amount"; return
         }
-        val daysVal = FormFields.parseDays(f.daysText) ?: return
-        val stockVal = FormFields.parseCount(f.stockText) ?: return
-        val thresholdVal = FormFields.parseCount(f.thresholdText) ?: return
+        val daysVal = FormFields.parseDays(f.daysText) ?: run { saveError = "Invalid interval length"; return }
+        val stockVal = FormFields.parseCount(f.stockText) ?: run { saveError = "Invalid stock count"; return }
+        val thresholdVal = FormFields.parseCount(f.thresholdText) ?: run { saveError = "Invalid refill threshold"; return }
         viewModelScope.launch {
             val type = f.scheduleType
             val times = if (type == ScheduleType.PRN) emptyList() else f.times

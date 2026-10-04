@@ -65,7 +65,8 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
         val zone = ZoneId.systemDefault()
         val now = ZonedDateTime.now(zone)
         val today = now.toLocalDate()
-        val logsBySlot = logs.filter { it.scheduledAt > 0 }.associateBy { it.scheduledAt }
+        // Key on (medId, slot): two meds sharing a time must not share one log.
+        val logsBySlot = logs.filter { it.scheduledAt > 0 }.associateBy { it.medId to it.scheduledAt }
 
         val days = (1..m.lengthOfMonth()).map { dom ->
             val date = m.atDay(dom)
@@ -78,7 +79,7 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
                 total += n
                 taken += (0 until n).count { idx ->
                     val slot = med.schedule.occurrencesOn(date)[idx].atZone(zone).toInstant().toEpochMilli()
-                    logsBySlot[slot]?.action == DoseAction.TAKEN
+                    logsBySlot[med.id to slot]?.action == DoseAction.TAKEN
                 }
             }
             CalDay(date, total, taken)
@@ -91,12 +92,15 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
                 if (med.createdAtEpochDay > 0 && sel.toEpochDay() < med.createdAtEpochDay) continue
                 for (slot in med.schedule.occurrencesOn(sel)) {
                     val slotMillis = slot.atZone(zone).toInstant().toEpochMilli()
-                    val log = logsBySlot[slotMillis]
+                    val log = logsBySlot[med.id to slotMillis]
                     val status = when {
                         log?.action == DoseAction.TAKEN ->
                             if (log.actionAt > slotMillis + 60 * 60_000L) SlotStatus.LATE else SlotStatus.TAKEN
                         log?.action == DoseAction.SKIPPED -> SlotStatus.SKIPPED
-                        slotMillis <= now.toInstant().toEpochMilli() -> SlotStatus.MISSED
+                        // MISSED is only meaningful on today's timeline; past days keep the
+                        // badge via the today check below (UI renders past days read-only).
+                        sel == today && slotMillis <= now.toInstant().toEpochMilli() -> SlotStatus.MISSED
+                        sel.isBefore(today) -> SlotStatus.MISSED
                         else -> SlotStatus.UPCOMING
                     }
                     add(CalSlot(slotMillis, med, status))
