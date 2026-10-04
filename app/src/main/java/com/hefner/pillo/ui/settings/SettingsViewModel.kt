@@ -7,6 +7,7 @@ import com.hefner.pillo.PilloApp
 import com.hefner.pillo.data.DoseLogEntity
 import com.hefner.pillo.data.MedicationEntity
 import com.hefner.pillo.data.SettingsStore
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -45,65 +46,34 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
      * whose name matches an existing medication upserts OVER that row (same id,
      * REPLACE) instead of inserting a duplicate; logs carry raw epoch-millis keys
      * so (medId, scheduledAt) round-trips exactly via insertLog REPLACE.
+     * Returns a human summary (counts) for the snackbar; the whole import is ONE
+     * transaction on Dispatchers.IO — all-or-nothing.
      */
-    fun importCsv(context: android.content.Context, uri: android.net.Uri) {
-        val text = context.contentResolver.openInputStream(uri)?.use {
-            it.bufferedReader().readText()
-        } ?: error("Could not open input stream")
-        var section = ""
-        val medRows = mutableListOf<List<String>>()
-        val logRows = mutableListOf<List<String>>()
-        for (rawLine in text.lineSequence()) {
-            val line = rawLine.trim()
-            if (line.isEmpty() || line.startsWith("#")) {
-                if (line.startsWith("# medications")) section = "meds"
-                else if (line.startsWith("# dose_log")) section = "log"
-                continue
-            }
-            if (line.startsWith("name,") || line.startsWith("scheduledAt,")) continue // header rows
-            val cells = parseCsvLine(line)
-            when (section) {
-                "meds" -> medRows += cells
-                "log" -> logRows += cells
-            }
-        }
-        kotlinx.coroutines.runBlocking {
-            for (r in medRows) {
-                // name,strength,amount,active,scheduleType,stockCount,refillThreshold
-                // Re-import must not duplicate: reuse the existing row's id when the
-                // name already exists (REPLACE on the autoGenerate PK).
-                val existing = container.repository.findMedByName(r[0])
-                val entity = if (existing != null) {
-                    existing.copy(
-                        strength = r[1], amount = r[2],
-                        active = r[3].toBoolean(), scheduleType = r[4],
-                        stockCount = r[5].toIntOrNull() ?: existing.stockCount,
-                        refillThreshold = r[6].toIntOrNull() ?: existing.refillThreshold,
-                    )
-                } else {
-                    MedicationEntity(
-                        name = r[0], strength = r[1], amount = r[2],
-                        active = r[3].toBoolean(), scheduleType = r[4],
-                        stockCount = r[5].toIntOrNull() ?: 0,
-                        refillThreshold = r[6].toIntOrNull() ?: 5,
-                    )
+    suspend fun importCsv(context: android.content.Context, uri: android.net.Uri): String =
+        withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val text = context.contentResolver.openInputStream(uri)?.use {
+                it.bufferedReader().readText()
+            } ?: error("Could not open input stream")
+            var section = ""
+            val medRows = mutableListOf<List<String>>()
+            val logRows = mutableListOf<List<String>>()
+            for (rawLine in text.lineSequence()) {
+                val line = rawLine.trim()
+                if (line.isEmpty() || line.startsWith("#")) {
+                    if (line.startsWith("# medications")) section = "meds"
+                    else if (line.startsWith("# dose_log")) section = "log"
+                    continue
                 }
-                container.repository.saveMedication(entity)
+                if (line.startsWith("name,") || line.startsWith("scheduledAt,")) continue // header rows
+                val cells = parseCsvLine(line)
+                when (section) {
+                    "meds" -> medRows += cells
+                    "log" -> logRows += cells
+                }
             }
-            for (r in logRows) {
-                // scheduledAt,takenAt,med,action,prn — epoch millis, no format round-trip
-                val sched = r[0].toLongOrNull() ?: continue
-                val taken = r[1].toLongOrNull() ?: continue
-                val medId = container.repository.findMedByName(r[2])?.id ?: continue
-                container.repository.insertLogReplace(
-                    DoseLogEntity(
-                        medId = medId, medName = r[2], scheduledAt = sched, actionAt = taken,
-                        action = r[3], prn = r[4].toBoolean(),
-                    ),
-                )
-            }
+            val (meds, logs, skipped) = container.repository.importAll(medRows, logRows)
+            "Imported $meds meds, $logs logs; $skipped rows skipped"
         }
-    }
 
     /** Minimal quoted-CSV line splitter (RFC 4180 subset matching exportCsv's output). */
     private fun parseCsvLine(line: String): List<String> {

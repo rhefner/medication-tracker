@@ -84,8 +84,11 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            val ok = runCatching { viewModel.importCsv(context, uri) }.isSuccess
-            showSnack(if (ok) "Import complete" else "Import failed")
+            scope.launch {
+                val summary = runCatching { viewModel.importCsv(context, uri) }
+                    .getOrElse { "Import failed: ${it.message}" }
+                showSnack(summary)
+            }
         }
     }
 

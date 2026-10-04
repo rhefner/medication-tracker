@@ -48,16 +48,68 @@ class Repository(
 
     suspend fun findMedByName(name: String): MedicationEntity? = dao.findMedByName(name)
 
-    /** Import path: REPLACE on the (medId, scheduledAt) unique index — idempotent. */
-    suspend fun insertLogReplace(log: DoseLogEntity) = dao.insertLog(log)
+    /**
+     * CSV import batch: runs INSIDE one DB transaction (all-or-nothing — a bad row
+     * rolls the whole import back instead of leaving a half-imported DB). Med rows
+     * upsert by name (REPLACE on the autoGenerate PK); log rows whose med column
+     * matches no current med (e.g. exported 'med#<id>' rows) are counted as
+     * unmatched/skipped, not silently dropped. Returns (meds, logs, unmatchedLogs).
+     */
+    suspend fun importAll(
+        medRows: List<List<String>>,
+        logRows: List<List<String>>,
+    ): Triple<Int, Int, Int> = db.withTransaction {
+        var meds = 0
+        var logs = 0
+        var unmatched = 0
+        for (r in medRows) {
+            if (r.size < 7) { unmatched++; continue }
+            val existing = dao.findMedByName(r[0])
+            val entity = if (existing != null) {
+                existing.copy(
+                    strength = r[1], amount = r[2],
+                    active = r[3].toBoolean(), scheduleType = r[4],
+                    stockCount = r[5].toIntOrNull() ?: existing.stockCount,
+                    refillThreshold = r[6].toIntOrNull() ?: existing.refillThreshold,
+                )
+            } else {
+                MedicationEntity(
+                    name = r[0], strength = r[1], amount = r[2],
+                    active = r[3].toBoolean(), scheduleType = r[4],
+                    stockCount = r[5].toIntOrNull() ?: 0,
+                    refillThreshold = r[6].toIntOrNull() ?: 5,
+                )
+            }
+            dao.upsertMed(entity)
+            meds++
+        }
+        for (r in logRows) {
+            if (r.size < 5) { unmatched++; continue }
+            val med = dao.findMedByName(r[2])
+            if (med == null) {
+                unmatched++
+                continue
+            }
+            dao.insertLog(
+                DoseLogEntity(
+                    medId = med.id, medName = med.name, scheduledAt = r[0].toLongOrNull() ?: continue,
+                    actionAt = r[1].toLongOrNull() ?: continue, action = r[3], prn = r[4].toBoolean(),
+                ),
+            )
+            logs++
+        }
+        Triple(meds, logs, unmatched)
+    }
 
     /**
      * Reverts a dose action (undo). Works for scheduled AND PRN logs.
      * Returns true only when a log row was actually deleted; false = nothing to undo.
+     * A successful undo refreshes the next-dose widget so it stops showing the
+     * undone slot.
      */
     suspend fun undoDose(medId: Long, slotMillis: Long): Boolean {
         if (slotMillis < 0) return false
-        return db.withTransaction {
+        val undone = db.withTransaction {
             val log = dao.findLog(medId, slotMillis) ?: return@withTransaction false
             dao.deleteLogFor(medId, slotMillis)
             if (log.action == DoseAction.TAKEN.name) {
@@ -69,6 +121,8 @@ class Repository(
             }
             true
         }
+        if (undone) refreshNextDoseWidgets(context)
+        return undone
     }
 
     /**
@@ -87,6 +141,7 @@ class Repository(
             scheduler.cancel(saved.id, saved.toSchedule())
             AlarmNotifier.cancel(context, saved.id)
         }
+        refreshNextDoseWidgets(context)
     }
 
     /** Deletes the row and tears down its armed alarms + pinned notification. */
@@ -100,6 +155,7 @@ class Repository(
             scheduler.cancel(id, schedule)
             AlarmNotifier.cancel(context, id)
         }
+        refreshNextDoseWidgets(context)
     }
 
     suspend fun setStock(id: Long, stock: Int) = dao.updateStock(id, stock)

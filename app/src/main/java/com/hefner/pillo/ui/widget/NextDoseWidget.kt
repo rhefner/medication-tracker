@@ -57,6 +57,10 @@ object NextDoseCalc {
     }
 }
 
+/** Action-parameter keys: the slot displayed at compose time is passed to Take verbatim. */
+private val KEY_MED_ID = ActionParameters.Key<Long>("med_id")
+private val KEY_SLOT = ActionParameters.Key<Long>("slot_millis")
+
 /**
  * Home-screen widget: shows the next scheduled dose (name + time) with a Take button.
  * Take runs [TakeNextDoseAction], which logs the dose through the same path as the
@@ -94,7 +98,10 @@ class NextDoseWidget : GlanceAppWidget() {
                         androidx.glance.Button(
                             text = "Take",
                             onClick = actionRunCallback<TakeNextDoseAction>(
-                                actionParametersOf(),
+                                actionParametersOf(
+                                    KEY_MED_ID to next.medId,
+                                    KEY_SLOT to next.slotMillis,
+                                ),
                             ),
                             modifier = GlanceModifier.padding(6.dp),
                         )
@@ -112,10 +119,19 @@ class NextDoseWidget : GlanceAppWidget() {
 class TakeNextDoseAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         runCatching {
-            val next = NextDoseCalc.compute(context) ?: return
-            val app = PilloApp.get() ?: return
-            val med = app.container.repository.getAllMeds().firstOrNull { it.id == next.medId } ?: return
-            app.container.repository.logDose(med, next.slotMillis, DoseAction.TAKEN)
+            val medId = parameters[KEY_MED_ID] ?: -1L
+            val slot = parameters[KEY_SLOT] ?: -1L
+            // Log EXACTLY the slot the widget displayed (passed at compose time), not
+            // a recompute — recomputing at tap time can land on a different (future)
+            // slot and silently decrement stock for it. A slot older than 60 min is a
+            // stale display: write nothing, and let the refresh below redraw the widget.
+            if (medId > 0 && slot > 0 &&
+                System.currentTimeMillis() - slot <= 60 * 60_000L
+            ) {
+                val app = PilloApp.get()
+                val med = app?.container?.repository?.getMed(medId)
+                if (med != null) app.container.repository.logDose(med, slot, DoseAction.TAKEN)
+            }
         }
         refreshNextDoseWidgets(context)
     }

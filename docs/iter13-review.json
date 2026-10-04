@@ -1,0 +1,32 @@
+[
+  {
+    "issue": "Widget Take button logs the WRONG slot: it recomputes NextDoseCalc.compute at tap time, which returns the NEXT-FUTURE occurrence at that instant, not the slot the widget is displaying. If the displayed dose time has passed (widget content is static until some logDose write), or the tap happens before it, the Take action silently logs/skips a different (often future) slot and decrements stock for it. actionRunCallback is wired with empty actionParametersOf(), so the compose-time slot never reaches the callback.",
+    "severity": "critical",
+    "evidence": "ui/widget/NextDoseWidget.kt:96-98 (actionRunCallback<TakeNextDoseAction>(actionParametersOf()) with no params) and :113-121 (onAction calls NextDoseCalc.compute(context), which uses ZonedDateTime.now() at :44, then logs next.slotMillis).",
+    "fix": "At compose time, put medId+slotMillis into actionParametersOf(KEY_MED_ID.put(...), KEY_SLOT_MILLIS.put(...)); have TakeNextDoseAction read them from ActionParameters instead of recomputing, and ignore the tap if slotMillis is older than ~60 min (stale display). ~45 min."
+  },
+  {
+    "issue": "CSV import runs entirely on the main thread and can half-import. The ActivityResult callback in SettingsScreen calls viewModel.importCsv synchronously (ActivityResult callbacks are delivered ON the main thread, contradicting exportCsv's comment at SettingsViewModel.kt:130-132), which does file IO + runBlocking Room writes. Additionally, importCsv indexes r[3]/r[4] without a size check, so a malformed short row throws mid-loop AFTER earlier rows were committed in separate transactions: user gets 'Import failed' with a partially-imported, inconsistent database and no rollback.",
+    "severity": "high",
+    "evidence": "ui/settings/SettingsScreen.kt:83-90 (importCsv launcher, runCatching{...}.isSuccess on main thread); ui/settings/SettingsViewModel.kt:49-105 (readText + runBlocking loop, r[3]/r[4] unguarded at :100-101), comment at :130-132 ('Blocking I/O is fine... runs off the UI thread' - false).",
+    "fix": "Wrap the import in viewModelScope.launch(Dispatchers.IO) and move parsing into the coroutine (or move it to Repository); guard rows with cells.size checks; perform the whole import inside one db.withTransaction so it is all-or-nothing; correct the exportCsv comment. ~45 min."
+  },
+  {
+    "issue": "Widget never refreshes on undo (or on med delete/edit). Repository.logDose calls refreshNextDoseWidgets when a log is written, but undoDose deletes the log without refreshing, so after undoing a dose in History/Calendar the widget still shows the stale taken dose until some unrelated write happens; a disabled/edited schedule also leaves the widget showing the old next dose. There is no periodic-update backstop either, so a displayed past-time lingers.",
+    "severity": "medium",
+    "evidence": "data/Repository.kt:169 (refreshNextDoseWidgets only in logDose) vs :58-72 (undoDose has no refresh call); NextDoseWidget.kt:125-133 (only refresh paths are Take-action and logDose).",
+    "fix": "Call refreshNextDoseWidgets(context) at the end of undoDose (when it returns true) and after saveMedication/deleteMedication schedule changes; optionally add a periodic refresh via glanceAppWidget updatePeriodMillis in res/xml/next_dose_widget_info.xml as a staleness backstop. ~30 min."
+  },
+  {
+    "issue": "Theme setting does not propagate to the alarm screen: AlarmActivity never reads snap.themeMode, so AlarmScreen always renders themeMode=\"system\" even when the user picked forced Light/Dark in Settings (the alarm screen silently opts out of the theme system again, re-opening the iter-9 'alarm bypasses theme' intent). Snooze-default and alarm-sound propagation, by contrast, is correct (read per firing from settings.snapshot).",
+    "severity": "medium",
+    "evidence": "alarm/AlarmActivity.kt:83 (themeMode defaults to \"system\"), :102-106 (snapshot block assigns snoozeDefault/autoSnoozeInCall/clock24h/alarmSoundUri but never themeMode), :122 (PilloTheme(themeMode = themeMode) always receives the default).",
+    "fix": "Assign themeMode = snap.themeMode inside the same lifecycleScope block that sets clock24h (one line); no re-arm logic needed. ~5-10 min."
+  },
+  {
+    "issue": "CSV round-trip silently loses dose-log rows and the snackbar lies about it. dose_log rows whose med column does not exactly match a current med name are skipped with `continue` (including every row exported for a since-deleted med, which exportCsv writes as \"med#<id>\" - those can never re-import), and the snackbar still says 'Import complete' with zero feedback about dropped rows. Logs also import into whatever stock/schedule the re-imported med row now carries, with no warning.",
+    "severity": "medium",
+    "evidence": "ui/settings/SettingsViewModel.kt:97 (findMedByName(r[2])?.id ?: continue - silent skip), :159 (exportCsv writes nameById[l.medId] ?: \"med#${l.medId}\" which is unrecoverable on re-import), :87-88 of SettingsScreen.kt (unconditional 'Import complete').",
+    "fix": "Count parsed/skipped rows in importCsv and return a result object; surface it in the Settings snackbar ('Imported X meds, Y logs; Z rows skipped'); consider exporting a medId+name key so deleted-med history can re-link, or at minimum skip with an honest message. ~45 min."
+  }
+]

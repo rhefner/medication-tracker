@@ -104,6 +104,7 @@ class AlarmActivity : ComponentActivity() {
             autoSnoozeInCall = snap.autoSnoozeInCall
             clock24h = snap.clock24h
             alarmSoundUri = snap.alarmSoundUri
+            themeMode = snap.themeMode
             if (autoSnoozeInCall && isInCall()) {
                 // Top Pillo complaint fixed: never block an ongoing phone call.
                 doSnooze(snoozeDefault)
