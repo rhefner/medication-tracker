@@ -54,6 +54,24 @@ data class Schedule(
         if (!hasTimes() || !isOccurrenceDay(date)) emptyList()
         else times.sorted().map { LocalDateTime.of(date, it) }
 
+    /**
+     * Resolve a local date-time in [zone] to a real instant, DST-safe (iter18 R4):
+     * - GAP (spring-forward): the local time doesn't exist; fire at the instant the
+     *   clock jumps (start of the gap) so the dose is not an hour late.
+     * - OVERLAP (fall-back, folded hour): pin to the EARLIER offset so the repeated
+     *   local time resolves to the first wall-clock pass — deterministic, no skip.
+     * Normal times pass through [LocalDateTime.atZone] untouched (UTC unchanged).
+     */
+    private fun resolve(ldt: LocalDateTime, zone: ZoneId): ZonedDateTime {
+        val transition = zone.rules.getTransition(ldt)
+        return when {
+            transition != null && transition.isGap -> transition.instant.atZone(zone)
+            transition != null && transition.isOverlap ->
+                ldt.atZone(zone).withEarlierOffsetAtOverlap()
+            else -> ldt.atZone(zone)
+        }
+    }
+
     /** Earliest occurrence moment strictly after [after], or null if the schedule is exhausted. */
     fun nextOccurrenceAfter(after: ZonedDateTime): ZonedDateTime? {
         if (!isActive()) return null
@@ -63,7 +81,7 @@ data class Schedule(
         while (guard <= limit) {
             if (isOccurrenceDay(date)) {
                 for (t in times.sorted()) {
-                    val candidate = LocalDateTime.of(date, t).atZone(after.zone)
+                    val candidate = resolve(LocalDateTime.of(date, t), after.zone)
                     if (candidate.isAfter(after)) return candidate
                 }
             }
@@ -81,7 +99,7 @@ data class Schedule(
         while (guard < 40) {
             if (isOccurrenceDay(date)) {
                 for (t in times.sortedDescending()) {
-                    val candidate = LocalDateTime.of(date, t).atZone(at.zone)
+                    val candidate = resolve(LocalDateTime.of(date, t), at.zone)
                     if (candidate.isBefore(at)) return candidate
                 }
             }

@@ -41,8 +41,9 @@ class Repository(
 
     suspend fun findLog(medId: Long, slotMillis: Long): DoseLogEntity? = dao.findLog(medId, slotMillis)
 
-    /** One-shot snapshot reads for the CSV export (point-in-time, not an observable stream). */
-    suspend fun getAllMeds(): List<Medication> = dao.getAllMeds().map { it.toDomain() }
+    /** One-shot snapshot reads for the CSV export (point-in-time, not an observable stream).
+     *  Ordered by name so export column/row order is byte-stable across runs. */
+    suspend fun getAllMeds(): List<Medication> = dao.getAllMedsOrdered().map { it.toDomain() }
 
     suspend fun getAllLogs(): List<DoseLog> = dao.getAllLogs().map { it.toDomain() }
 
@@ -62,9 +63,13 @@ class Repository(
         var meds = 0
         var logs = 0
         var unmatched = 0
+        // N+1 fix (iter18 R3): preload the med map ONCE instead of a per-row
+        // findMedByName; kept fresh (put on upsert) so log rows referencing a
+        // just-imported med still resolve.
+        val medMap = HashMap(dao.getAllMedsOrdered().associateBy { it.name })
         for (r in medRows) {
             if (r.size < 7) { unmatched++; continue }
-            val existing = dao.findMedByName(r[0])
+            val existing = medMap[r[0]]
             val entity = if (existing != null) {
                 existing.copy(
                     strength = r[1], amount = r[2],
@@ -80,12 +85,15 @@ class Repository(
                     refillThreshold = r[6].toIntOrNull() ?: 5,
                 )
             }
-            dao.upsertMed(entity)
+            val insertedId = dao.upsertMed(entity)
+            // Keep the map fresh; a newly inserted med's entity carries id=0 —
+            // re-key with the DB-assigned id so log rows get the real medId.
+            medMap[entity.name] = entity.copy(id = insertedId)
             meds++
         }
         for (r in logRows) {
             if (r.size < 5) { unmatched++; continue }
-            val med = dao.findMedByName(r[2])
+            val med = medMap[r[2]]
             if (med == null) {
                 unmatched++
                 continue

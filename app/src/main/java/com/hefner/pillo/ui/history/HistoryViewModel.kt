@@ -70,11 +70,13 @@ class HistoryViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // 90-day rolling window (iter18 R2): bounds the streamed log set; re-filters per
+    // emission stay cheap. Adherence window (30d) is fully covered.
+    private val historyWindowSince: Long = System.currentTimeMillis() - 90L * 24 * 60 * 60 * 1000
+
     val state: StateFlow<HistoryState> = combine(
         container.repository.observeAllMeds(),
-        // Full, untruncated history: 0L = every row ever logged (the adherence
-        // percentage window stays 30 days via Adherence.windowDays).
-        container.repository.observeLogsSince(0L),
+        container.repository.observeLogsSince(historyWindowSince),
         container.settings.flow,
         filterMedId,
         filterStatus,

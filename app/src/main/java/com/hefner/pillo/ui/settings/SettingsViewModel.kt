@@ -97,12 +97,13 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Writes the full dose log (and a meds summary) as CSV to the SAF-picked URI.
-     * Blocking I/O is fine here: the launcher callback runs off the UI thread and
-     * datasets are small (personal med history).
+     * suspend + Dispatchers.IO (mirrors importCsv): the launcher callback dispatches
+     * on the main thread, so the DB reads and file I/O must hop off it.
      */
-    fun exportCsv(context: android.content.Context, uri: android.net.Uri) {
-        val meds = kotlinx.coroutines.runBlocking { container.repository.getAllMeds() }
-        val logs = kotlinx.coroutines.runBlocking { container.repository.getAllLogs() }
+    suspend fun exportCsv(context: android.content.Context, uri: android.net.Uri): Unit =
+        withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val meds = container.repository.getAllMeds()
+        val logs = container.repository.getAllLogs()
         context.contentResolver.openOutputStream(uri)?.use { out ->
             out.bufferedWriter().use { w ->
                 w.appendLine("# medications")

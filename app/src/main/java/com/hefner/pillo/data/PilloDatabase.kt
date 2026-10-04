@@ -103,6 +103,10 @@ interface PilloDao {
     @Query("SELECT * FROM medications")
     suspend fun getAllMeds(): List<MedicationEntity>
 
+    // Deterministic export/import order (iter18 R3): CSV round-trips are byte-stable.
+    @Query("SELECT * FROM medications ORDER BY name COLLATE NOCASE")
+    suspend fun getAllMedsOrdered(): List<MedicationEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMed(med: MedicationEntity): Long
 

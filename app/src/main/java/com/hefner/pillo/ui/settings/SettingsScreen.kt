@@ -76,8 +76,10 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
         ActivityResultContracts.CreateDocument("text/csv"),
     ) { uri ->
         if (uri != null) {
-            val ok = runCatching { viewModel.exportCsv(context, uri) }.isSuccess
-            showSnack(if (ok) "Export complete" else "Export failed")
+            scope.launch {
+                val ok = runCatching { viewModel.exportCsv(context, uri) }.isSuccess
+                showSnack(if (ok) "Export complete" else "Export failed")
+            }
         }
     }
     val importCsv = rememberLauncherForActivityResult(
