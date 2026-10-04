@@ -1,0 +1,32 @@
+[
+  {
+    "issue": "Med editor shows a completely blank screen while loading an existing med (all 5 benchmark-gap items re-verified as still present; this is the blank-load gap)",
+    "severity": "medium",
+    "evidence": "ui/medit/MedEditScreen.kt:78-81 — `if (!form.loaded) { Column(Modifier.padding(padding)) {} ; return@Scaffold }` renders an empty Column, so opening an existing med flashes a blank white screen (DB read + entity fetch is async). MedEditViewModel.kt:44 starts `loaded = medId == 0L`, so every edit entry-point (Home cards, refill cards, Meds list, FAB) hits this path.",
+    "fix": "While `!form.loaded`, render a centered `CircularProgressIndicator()` inside the content Box instead of an empty Column. ~20 min."
+  },
+  {
+    "issue": "Bottom NavigationBar still overlaps the med editor (route-match bug) and the Save button sits at the end of a long scroll with no IME/inset handling — combined, Save can be below the fold or under keyboard+nav bar on small phones (benchmark gaps 'editor blank-load' sibling: 'Save below fold' never actually fixed)",
+    "severity": "high",
+    "evidence": "ui/PilloMainActivity.kt:93-94 — `val route = backStack?.destination?.route ?: \"home\"` then `showBar = route != \"edit\"`. The editor's declared route is `\"edit?medId={medId}\"` (line 150), so the equality never matches and the NavigationBar stays visible on the editor, stealing ~80dp. ui/medit/MedEditScreen.kt:292-296 — Save Button is the last child inside the verticalScroll Column (after schedule/stock sections); with the soft keyboard open it can end up off-screen. No imePadding/navigationBarsPadding anywhere in the editor.",
+    "fix": "Use `showBar = !route.startsWith(\"edit\")`; hoist Save+Delete into the Scaffold `bottomBar` (or at least add `imePadding()` + scroll content padding) so Save is always visible. ~45 min."
+  },
+  {
+    "issue": "Calendar weekday header is ambiguous AND day dots are color-only — dows and a colorblind/TalkBack user cannot tell taken vs scheduled doses (both benchmark gaps still present)",
+    "severity": "medium",
+    "evidence": "ui/calendar/CalendarScreen.kt:102 — header row is `listOf(\"S\",\"M\",\"T\",\"W\",\"T\",\"F\",\"S\")`: two columns labeled 'S' and two 'T' with no full names or locale logic. Lines 156-169 — each day shows up to three 4dp dots whose ONLY taken/scheduled distinction is fill color (primary vs outline), inside a cell with no semantics; the day number's text color is also pure-color status coding (lines 147-155).",
+    "fix": "Header: use `java.time.DayOfWeek.shortText`/`TextStyle.NARROW` from `DayOfWeek.entries` (locale-aware) or unambiguous full mononyms. Dots: add `Modifier.semantics { contentDescription = \"${date}, $taken of $total taken\" }` on the day Box, and differentiate dots beyond hue (e.g. filled circle = taken, hollow/ring = scheduled)."
+  },
+  {
+    "issue": "Alarm snooze chips can clip off-screen — 5 FilterChips ('5/10/15/30/60 min') in a non-scrollable Row with 28dp side padding",
+    "severity": "medium",
+    "evidence": "alarm/AlarmActivity.kt:307-315 — `Row(horizontalArrangement = Arrangement.spacedBy(8.dp))` with `SnoozeOptions.forEach { FilterChip(...) }` (5 chips, ~72dp each ≈ 390dp+ content) inside a Column padded 28dp (line 256). No `horizontalScroll` and no FlowRow, so on common ~360-411dp-wide portrait screens the 30/60-min chips are cut off or unreachable — on the one screen used while half-asleep.",
+    "fix": "Wrap the Row in `Modifier.horizontalScroll(rememberScrollState())` or switch to `FlowRow`; give chips ≥48dp touch height. ~30 min."
+  },
+  {
+    "issue": "NEW: whole-row Cards are clickable-to-edit with nested action buttons inside, creating ambiguous/oversapped touch targets and muddled TalkBack semantics on Home and Calendar",
+    "severity": "medium",
+    "evidence": "ui/home/HomeScreen.kt:229-232 (DoseRow Card `.clickable { onOpen() }` wrapping Take/Skip/Undo TextButtons at 261-265), :121-133 (refill Card clickable with padding-only content), :161-178 (PRN Card clickable wrapping 'Log dose' TextButton at :176); same pattern in ui/calendar/CalendarScreen.kt SlotRow (Card → Take/Skip/Undo). A tap that misses the small TextButton by a few dp silently navigates to the editor, and TalkBack merges the card into one ambiguous action.",
+    "fix": "Drop the card-wide `.clickable` and add an explicit trailing target instead (e.g. an IconButton 'Edit medication' with contentDescription, ≥48dp) that calls onEditMed; keep action buttons as the only other hit targets. ~45 min."
+  }
+]

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -74,9 +77,35 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
                 },
             )
         },
+        bottomBar = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 8.dp, bottom = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Button(
+                    onClick = { vm.save() },
+                    enabled = form.loaded && form.name.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                ) { Text("Save") }
+                if (medId > 0) {
+                    TextButton(
+                        onClick = { pendingDelete = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                }
+            }
+        },
     ) { padding ->
         if (!form.loaded) {
-            Column(Modifier.padding(padding)) {}
+            Box(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentAlignment = Alignment.Center,
+            ) { CircularProgressIndicator() }
             return@Scaffold
         }
         Column(
@@ -289,19 +318,7 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
                 }
             }
 
-            Button(
-                onClick = { vm.save() },
-                enabled = form.name.isNotBlank(),
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-            ) { Text("Save") }
-
-            if (medId > 0) {
-                TextButton(
-                    onClick = { pendingDelete = true },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-            }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(8.dp))
         }
     }
 

@@ -91,7 +91,7 @@ class PilloMainActivity : ComponentActivity() {
     private fun PilloScaffold(nav: NavHostController) {
         val backStack by nav.currentBackStackEntryAsState()
         val route = backStack?.destination?.route ?: "home"
-        val showBar = route != "edit"
+        val showBar = !route.startsWith("edit")
         Scaffold(
             bottomBar = {
                 if (showBar) {
