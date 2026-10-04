@@ -48,6 +48,12 @@ class MedEditViewModel(app: Application, private val medId: Long) : AndroidViewM
     private val _form = MutableStateFlow(MedForm(id = medId, loaded = medId == 0L))
     val form: StateFlow<MedForm> = _form.asStateFlow()
 
+    /** Snapshot of the form as loaded from storage (null until loaded). Drives the
+     * Back-from-editor discard confirm: dirty = current form differs from this snapshot. */
+    private var snapshot: MedForm? = if (medId == 0L) MedForm(id = medId, loaded = true) else null
+
+    fun isDirty(f: MedForm): Boolean = snapshot != null && f != snapshot
+
     private val _saved = MutableStateFlow(false)
     val saved: StateFlow<Boolean> = _saved.asStateFlow()
 
@@ -63,11 +69,12 @@ class MedEditViewModel(app: Application, private val medId: Long) : AndroidViewM
             viewModelScope.launch {
                 val med = container.repository.getMed(medId) ?: run {
                     _form.value = _form.value.copy(loaded = true)
+                    snapshot = _form.value
                     return@launch
                 }
                 val entity = container.repository.getEntity(medId)
                 val schedule = med.schedule
-                _form.value = MedForm(
+                val loaded = MedForm(
                     id = med.id,
                     name = med.name,
                     strength = med.strength,
@@ -86,6 +93,8 @@ class MedEditViewModel(app: Application, private val medId: Long) : AndroidViewM
                     loaded = true,
                     anchorEpochDay = med.schedule.anchor?.toEpochDay(),
                 )
+                snapshot = loaded
+                _form.value = loaded
             }
         }
     }

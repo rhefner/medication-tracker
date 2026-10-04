@@ -1,0 +1,26 @@
+[
+ {
+  "issue": "DoseRow action row can clip on narrow screens",
+  "severity": "medium",
+  "evidence": "HomeScreen.kt DoseRow: Row packs text column + Take/Skip (or Undo/StatusChip) + fixed size(48.dp) Edit IconButton, no weight/scroll; ~360dp screens can push Edit button off-screen.",
+  "fix": "Weight/flexShrink the action row so Take/Skip/Undo/Edit never clip."
+ },
+ {
+  "issue": "Sub-48dp text-button touch targets on Home",
+  "severity": "low",
+  "evidence": "HomeScreen.kt: 'Meds', 'Log dose', 'Take'/'Skip'/'Undo' TextButtons are compact (<48dp); codebase elsewhere enforces 48dp targets (FilterChips heightIn(48dp), size(48.dp) IconButtons).",
+  "fix": "Give those TextButtons >=48dp min touch target (heightIn/contentPadding)."
+ },
+ {
+  "issue": "Back from editor silently discards edits; no deep-link handling",
+  "severity": "medium",
+  "evidence": "MedEditScreen.kt has no BackHandler: system Back/IME back pops edit?medId=... and drops changes silently. Manifest + PilloMainActivity have no deepLinks and only MAIN/LAUNCHER intent-filters, so external deep links to edit a med are unhandled.",
+  "fix": "BackHandler with Discard? confirm when form is dirty; add nav deepLink on edit?medId={medId} if external entry wanted."
+ },
+ {
+  "issue": "Concurrent rescheduleAllAndFireMissed race + lazy notification channels",
+  "severity": "medium",
+  "evidence": "PilloApp.kt: restartAlarms()/rescheduleAllAndFireMissed launch unconstrained on scope (no Mutex) - boot/time-change dispatches and cold-start container.start() can overlap, double-firing missed doses. AlarmNotifier.kt: ensureChannel/ensureRefillChannel run only on alarm-post paths, never in onCreate; channels deleted in system settings yield silently-dropped notifications until the next alarm path.",
+  "fix": "Serialize rescheduleAllAndFireMissed behind a Mutex; create alarm+refill channels eagerly in Application.onCreate (keep lazy recreate as fallback)."
+ }
+]

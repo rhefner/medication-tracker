@@ -29,6 +29,43 @@ object AlarmNotifier {
     /** Separate, quieter channel for low-stock refill reminders (no alarm sound). */
     const val REFILL_CHANNEL_ID = "pillo_refills"
 
+    /**
+     * Idempotent, additive eager creation of the alarm + refill channels, called
+     * from PilloApp.onCreate so channels deleted in system settings are recreated
+     * at process start. Deliberately does NOT prune custom-sound channels (the
+     * per-post ensureChannel path owns that); the lazy paths remain as fallback.
+     */
+    fun ensureChannels(context: Context) {
+        val mgr = context.getSystemService(NotificationManager::class.java) ?: return
+        if (mgr.notificationChannels?.any { it.id == CHANNEL_ID } != true) {
+            val alarm = NotificationChannel(
+                CHANNEL_ID,
+                "Medication alarms",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "Rings until a dose is taken, skipped or snoozed"
+                setSound(
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                    alarmAudioAttributes,
+                )
+                enableVibration(true)
+            }
+            mgr.createNotificationChannel(alarm)
+        }
+        if (mgr.notificationChannels?.any { it.id == REFILL_CHANNEL_ID } != true) {
+            mgr.createNotificationChannel(
+                NotificationChannel(
+                    REFILL_CHANNEL_ID,
+                    "Refill reminders",
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ).apply {
+                    description = "Notifies when a medication's stock drops to its refill threshold"
+                },
+            )
+        }
+    }
+
     private const val CUSTOM_CHANNEL_PREFIX = "pillo_alarms_custom_"
 
     private fun sha256Prefix(s: String): String =

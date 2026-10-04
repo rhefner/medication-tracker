@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.hefner.pillo.alarm.AlarmNotifier
 import com.hefner.pillo.alarm.AlarmScheduler
 import com.hefner.pillo.data.PilloDatabase
 import com.hefner.pillo.data.Repository
@@ -11,8 +12,10 @@ import com.hefner.pillo.data.SettingsStore
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import java.time.ZonedDateTime
 
 class AppContainer(context: Context) {
@@ -27,6 +30,12 @@ class AppContainer(context: Context) {
     }
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + scopeHandler)
+
+    /**
+     * Serializes reschedule passes: boot/time-change dispatches and the cold-start
+     * container.start() can otherwise overlap and double-fire missed doses.
+     */
+    private val rescheduleMutex = Mutex()
 
     private val db: PilloDatabase = PilloDatabase.build(context)
 
@@ -55,8 +64,10 @@ class AppContainer(context: Context) {
      */
     fun rescheduleAllAndFireMissed() {
         scope.launch {
-            scheduler.scheduleChainKeeper()
-            repository.rescheduleAllAndFireMissed(ZonedDateTime.now())
+            rescheduleMutex.withLock {
+                scheduler.scheduleChainKeeper()
+                repository.rescheduleAllAndFireMissed(ZonedDateTime.now())
+            }
         }
     }
 }
@@ -69,6 +80,8 @@ class PilloApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // Eagerly (re)create notification channels before any alarm path can post.
+        runCatching { AlarmNotifier.ensureChannels(this) }
         container = AppContainer(this)
         container.start()
     }

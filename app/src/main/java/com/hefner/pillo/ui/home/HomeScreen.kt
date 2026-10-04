@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -78,7 +80,10 @@ fun HomeScreen(
             TopAppBar(
                 title = { Text("Pillo") },
                 actions = {
-                    TextButton(onClick = onOpenMeds) { Text("Meds") }
+                    TextButton(
+                        onClick = onOpenMeds,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Meds") }
                 },
             )
         },
@@ -168,15 +173,23 @@ fun HomeScreen(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(med.name, fontWeight = FontWeight.SemiBold)
+                            Column(modifier = Modifier.weight(1f, fill = false)) {
+                                Text(med.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 if (med.strength.isNotBlank()) {
                                     Text(med.strength, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
-                            TextButton(onClick = { viewModel.takePrn(med) }) { Text("Log dose") }
-                            IconButton(onClick = { onEditMed(med.id) }, modifier = Modifier.size(48.dp)) {
-                                Icon(Icons.Default.Edit, contentDescription = "Edit medication")
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                TextButton(
+                                    onClick = { viewModel.takePrn(med) },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) { Text("Log dose") }
+                                IconButton(onClick = { onEditMed(med.id) }, modifier = Modifier.size(48.dp)) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Edit medication")
+                                }
                             }
                         }
                     }
@@ -274,8 +287,8 @@ private fun DoseRow(
                     ?: MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(end = 10.dp),
             )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(dose.med.name, fontWeight = FontWeight.SemiBold)
+            Column(modifier = Modifier.weight(1f, fill = false)) {
+                Text(dose.med.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val sub = listOf(
                     dose.med.strength.takeIf { it.isNotBlank() },
                     dose.med.amount.takeIf { it.isNotBlank() },
@@ -288,19 +301,35 @@ private fun DoseRow(
                     }
                 }
             }
-            when (dose.status) {
-                DoseUiStatus.DUE, DoseUiStatus.MISSED -> {
-                    TextButton(onClick = onTake) { Text("Take") }
-                    TextButton(onClick = onSkip) { Text("Skip") }
+            // Actions live in their own trailing Row (4dp gaps) so Take/Skip/Undo +
+            // Edit can never push each other off-screen on ~360dp screens.
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                when (dose.status) {
+                    DoseUiStatus.DUE, DoseUiStatus.MISSED -> {
+                        TextButton(
+                            onClick = onTake,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text("Take") }
+                        TextButton(
+                            onClick = onSkip,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text("Skip") }
+                    }
+                    DoseUiStatus.TAKEN, DoseUiStatus.LATE, DoseUiStatus.SKIPPED -> {
+                        TextButton(
+                            onClick = onUndo,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text("Undo") }
+                        StatusChip(dose.status)
+                    }
+                    DoseUiStatus.UPCOMING -> StatusChip(dose.status)
                 }
-                DoseUiStatus.TAKEN, DoseUiStatus.LATE, DoseUiStatus.SKIPPED -> {
-                    TextButton(onClick = onUndo) { Text("Undo") }
-                    StatusChip(dose.status)
+                IconButton(onClick = onOpen, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.Edit, contentDescription = "Edit medication")
                 }
-                DoseUiStatus.UPCOMING -> StatusChip(dose.status)
-            }
-            IconButton(onClick = onOpen, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Default.Edit, contentDescription = "Edit medication")
             }
         }
     }

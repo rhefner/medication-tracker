@@ -1,5 +1,6 @@
 package com.hefner.pillo.ui.medit
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -71,12 +72,18 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
     var showTimePicker by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf(false) }
 
+    // Back must not silently drop edits: when the form differs from the loaded
+    // snapshot, system Back / top-bar Cancel ask first.
+    val dirty = form.loaded && vm.isDirty(form)
+    var showDiscard by remember { mutableStateOf(false) }
+    BackHandler(enabled = dirty) { showDiscard = true }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(if (medId == 0L) "New medication" else "Edit medication") },
                 navigationIcon = {
-                    TextButton(onClick = onDone) { Text("Cancel") }
+                    TextButton(onClick = { if (dirty) showDiscard = true else onDone() }) { Text("Cancel") }
                 },
             )
         },
@@ -345,6 +352,23 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
 
             Spacer(Modifier.height(8.dp))
         }
+    }
+
+    if (showDiscard) {
+        AlertDialog(
+            onDismissRequest = { showDiscard = false },
+            title = { Text("Discard changes?") },
+            text = { Text("Your edits to this medication will be lost.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDiscard = false
+                    onDone()
+                }) { Text("Discard", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscard = false }) { Text("Keep editing") }
+            },
+        )
     }
 
     if (pendingDelete) {
