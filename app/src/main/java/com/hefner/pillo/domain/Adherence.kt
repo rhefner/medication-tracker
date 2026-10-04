@@ -35,7 +35,7 @@ object Adherence {
         val scheduled = days.sumOf { it.scheduled }
         val taken = days.sumOf { it.taken }
         if (scheduled == 0) return 100
-        return ((taken * 100.0) / scheduled).toInt().coerceAtMost(100)
+        return Math.round((taken * 100.0) / scheduled).toInt().coerceAtMost(100)
     }
 
     /**

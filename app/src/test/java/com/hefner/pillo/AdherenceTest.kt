@@ -52,7 +52,8 @@ class AdherenceTest {
             DayAdherence(LocalDate.parse("2026-01-05"), 4, 3),
             DayAdherence(LocalDate.parse("2026-01-04"), 4, 4),
         )
-        assertEquals(87, Adherence.percent(days))
+        // 7/8 = 87.5% -> Math.round -> 88 (nearest percent, not truncated).
+        assertEquals(88, Adherence.percent(days))
         assertEquals(100, Adherence.percent(emptyList()))
     }
 

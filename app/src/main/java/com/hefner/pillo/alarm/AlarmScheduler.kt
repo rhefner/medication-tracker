@@ -47,10 +47,17 @@ class AlarmScheduler(private val context: Context) {
     private fun requestCode(medId: Long, slotMillis: Long, kind: String): Int =
         (((medId * 1_000_003L) + slotMillis / 60_000L) + kind.hashCode()).toInt() and 0x3FFFFFFF
 
-    /** Schedules the next occurrence strictly after [from]; cancels if none. */
+    /** Schedules the next occurrence strictly after [from]; cancels all if none. */
     fun scheduleNext(medId: Long, schedule: Schedule, from: ZonedDateTime) {
-        val next = schedule.nextOccurrenceAfter(from) ?: return
-        arm(medId, next.toInstant().toEpochMilli(), AlarmReceiver.KIND_MAIN, next.toInstant().toEpochMilli())
+        val next = schedule.nextOccurrenceAfter(from)
+        if (next == null) {
+            // Expired or shape-changed schedule with no future slots: tear down the
+            // stale MAIN/SNOOZE alarms instead of leaving them armed to fire blind.
+            cancel(medId, schedule)
+            return
+        }
+        val millis = next.toInstant().toEpochMilli()
+        arm(medId, millis, AlarmReceiver.KIND_MAIN, millis)
     }
 
     /** Re-fires the same dose slot at [atMillis] (snooze). */
@@ -64,10 +71,12 @@ class AlarmScheduler(private val context: Context) {
      * [CANCEL_CANDIDATE_SLOTS] slots: request codes and intent data are derived purely
      * from (medId, slot, kind), so the rebuild cancels alarms armed by a PREVIOUS
      * process too — the in-memory [armed] set being empty after a process restart no
-     * longer makes cancellation a silent no-op.
+     * longer makes cancellation a silent no-op. The persisted "armed_<medId>" pairs
+     * (armed in an earlier process, e.g. snooze re-fires) are merged in and cleared.
      */
     fun cancel(medId: Long, schedule: Schedule? = null) {
-        val candidates = (armed.remove(medId) ?: emptySet()).toMutableSet()
+        val candidates = ((armed.remove(medId) ?: emptySet()) + persistedArmed(medId)).toMutableSet()
+        prefs.edit().remove(armedKey(medId)).apply()
         if (schedule != null) {
             var cursor = ZonedDateTime.now()
             repeat(CANCEL_CANDIDATE_SLOTS) {
@@ -126,7 +135,37 @@ class AlarmScheduler(private val context: Context) {
 
     private fun arm(medId: Long, slotMillis: Long, kind: String, fireAtMillis: Long) {
         armed.getOrPut(medId) { ConcurrentHashMap.newKeySet() }.add(slotMillis to kind)
+        persistArmed(medId, slotMillis, kind)
         setExact(fireAtMillis, pendingIntent(medId, slotMillis, kind))
+    }
+
+    private fun armedKey(medId: Long) = "armed_$medId"
+
+    /** Parses the persisted "slot:kind" pairs for [medId] (survives process restarts). */
+    private fun persistedArmed(medId: Long): Set<Pair<Long, String>> =
+        prefs.getString(armedKey(medId), "")
+            .orEmpty()
+            .split(',')
+            .mapNotNull { entry ->
+                val parts = entry.split(':')
+                if (parts.size == 2) {
+                    val slot = parts[0].toLongOrNull()
+                    val kind = parts[1]
+                    if (slot != null && (kind == AlarmReceiver.KIND_MAIN || kind == AlarmReceiver.KIND_SNOOZE)) {
+                        slot to kind
+                    } else null
+                } else null
+            }
+            .toSet()
+
+    /** Mirrors the armed pairs to prefs (bounded FIFO) so a later process can cancel them. */
+    private fun persistArmed(medId: Long, slotMillis: Long, kind: String) {
+        val key = armedKey(medId)
+        val entries = (
+            prefs.getString(key, "").orEmpty().split(',').filter { it.isNotBlank() } +
+                "$slotMillis:$kind"
+            ).distinct().takeLast(ARMED_PERSIST_CAP)
+        prefs.edit().putString(key, entries.joinToString(",")).apply()
     }
 
     private fun setExact(atMillis: Long, pi: PendingIntent) {
@@ -144,5 +183,6 @@ class AlarmScheduler(private val context: Context) {
         private const val CHAIN_KEEPER_FRESH_WINDOW_MILLIS = 23L * 60L * 60_000L
         private const val KEY_KEEPER_ARMED_AT = "keeper_armed_at"
         private const val CANCEL_CANDIDATE_SLOTS = 4
+        private const val ARMED_PERSIST_CAP = 32
     }
 }

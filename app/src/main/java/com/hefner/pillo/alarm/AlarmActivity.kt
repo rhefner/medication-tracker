@@ -98,6 +98,10 @@ class AlarmActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             val container = PilloApp.get()?.container ?: return@launch
+            // Await persisted settings before reading them: without this a cold-start
+            // alarm could ring with system sound/theme/12h defaults while the async
+            // DataStore refresh was still in flight. refresh() is cheap and idempotent.
+            runCatching { container.settings.refresh() }
             med = container.repository.getMed(medId)
             val snap = container.settings.snapshot
             snoozeDefault = snap.snoozeDefaultMinutes
