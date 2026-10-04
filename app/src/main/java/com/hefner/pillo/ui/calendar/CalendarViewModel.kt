@@ -133,11 +133,24 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
         selected.value = date
     }
 
+    /** Snackbar feedback for slot actions (with Undo). */
+    data class Snack(val message: String, val undoMedId: Long = -1, val undoSlot: Long = -1)
+
+    private val _snack = kotlinx.coroutines.flow.MutableSharedFlow<Snack>(extraBufferCapacity = 8)
+    val snack: kotlinx.coroutines.flow.SharedFlow<Snack> = _snack
+
     fun setSlot(med: Medication, slotMillis: Long, action: DoseAction) {
-        viewModelScope.launch { container.repository.logDose(med, slotMillis, action) }
+        viewModelScope.launch {
+            container.repository.logDose(med, slotMillis, action)
+            val verb = if (action == DoseAction.TAKEN) "taken" else "skipped"
+            _snack.emit(Snack("${med.name} $verb", med.id, slotMillis))
+        }
     }
 
     fun undo(medId: Long, slotMillis: Long) {
-        viewModelScope.launch { container.repository.undoDose(medId, slotMillis) }
+        viewModelScope.launch {
+            container.repository.undoDose(medId, slotMillis)
+            _snack.emit(Snack("Entry reverted — stock restored"))
+        }
     }
 }

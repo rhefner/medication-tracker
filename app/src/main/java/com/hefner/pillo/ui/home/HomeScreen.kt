@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.ui.util.MedIcons
+import com.hefner.pillo.ui.util.StatusBadge
 import com.hefner.pillo.ui.util.TimeFmt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -120,7 +120,9 @@ fun HomeScreen(
                 items(state.refillMeds, key = { "refill-${it.id}" }) { med ->
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onEditMed(med.id) },
                     ) {
                         Text(
                             "Refill ${med.name}: ${med.stockCount} left (refill at ${med.refillThreshold})",
@@ -280,16 +282,5 @@ private fun StatusChip(status: DoseUiStatus) {
         DoseUiStatus.SKIPPED -> "Skipped" to MaterialTheme.colorScheme.onSurfaceVariant
     }
     // Non-interactive badge: no ripple, no click handling, doesn't announce as a button.
-    androidx.compose.material3.Surface(
-        color = Color.Transparent,
-        contentColor = color,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, color),
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        )
-    }
+    StatusBadge(label, color)
 }

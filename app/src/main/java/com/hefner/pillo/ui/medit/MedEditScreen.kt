@@ -49,9 +49,6 @@ import com.hefner.pillo.ui.util.MedIcons
 import com.hefner.pillo.ui.util.TimeFmt
 import java.time.DayOfWeek
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
-
-private val timeFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

@@ -33,6 +33,8 @@ data class MedForm(
     val refillThreshold: Int = 5,
     val active: Boolean = true,
     val loaded: Boolean = false,
+    /** Interval anchor loaded from the stored schedule (null for new meds / non-interval). */
+    val anchorEpochDay: Long? = null,
 )
 
 class MedEditViewModel(app: Application, private val medId: Long) : AndroidViewModel(app) {
@@ -74,6 +76,7 @@ class MedEditViewModel(app: Application, private val medId: Long) : AndroidViewM
                     refillThreshold = med.refillThreshold,
                     active = med.active,
                     loaded = true,
+                    anchorEpochDay = med.schedule.anchor?.toEpochDay(),
                 )
             }
         }
@@ -90,7 +93,13 @@ class MedEditViewModel(app: Application, private val medId: Long) : AndroidViewM
             val type = f.scheduleType
             val times = if (type == ScheduleType.PRN) emptyList() else f.times
             val days = if (type == ScheduleType.WEEKLY) f.days else emptySet()
-            val anchor: LocalDate? = if (type == ScheduleType.INTERVAL) LocalDate.now() else null
+            // Preserve the original interval anchor when editing (re-anchoring every
+            // edit would shift the whole interval grid); new meds anchor to today.
+            val anchor = if (type == ScheduleType.INTERVAL) {
+                f.anchorEpochDay?.let { LocalDate.ofEpochDay(it) } ?: LocalDate.now()
+            } else {
+                null
+            }
             val entity = MedicationEntity(
                 id = f.id,
                 name = f.name.trim(),

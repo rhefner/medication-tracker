@@ -28,6 +28,12 @@ class MedsViewModel(app: Application) : AndroidViewModel(app) {
 
     private val container = requireNotNull(PilloApp.get()).container
 
+    /** Snackbar feedback after destructive actions (no undo this iteration). */
+    data class Snack(val message: String)
+
+    private val _snack = kotlinx.coroutines.flow.MutableSharedFlow<Snack>(extraBufferCapacity = 8)
+    val snack: kotlinx.coroutines.flow.SharedFlow<Snack> = _snack
+
     private val timeFmt24 = DateTimeFormatter.ofPattern("HH:mm")
     private val timeFmt12 = DateTimeFormatter.ofPattern("h:mm a")
 
@@ -63,7 +69,9 @@ class MedsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun delete(id: Long, onDone: () -> Unit) {
         viewModelScope.launch {
+            val name = container.repository.getEntity(id)?.name ?: "medication"
             container.repository.deleteMedication(id)
+            _snack.emit(Snack("Deleted $name — schedule and history removed"))
             onDone()
         }
     }

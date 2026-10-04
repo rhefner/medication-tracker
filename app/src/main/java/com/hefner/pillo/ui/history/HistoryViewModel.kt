@@ -7,6 +7,9 @@ import com.hefner.pillo.PilloApp
 import com.hefner.pillo.domain.Adherence
 import com.hefner.pillo.domain.DayAdherence
 import com.hefner.pillo.domain.DoseLog
+import com.hefner.pillo.ui.util.TimeFmt
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +27,7 @@ data class HistoryState(
     val streak: Int = 0,
     val percent: Int = 100,
     val rows: List<LogRow> = emptyList(),
+    val clock24h: Boolean = false,
 )
 
 class HistoryViewModel(app: Application) : AndroidViewModel(app) {
@@ -31,17 +35,26 @@ class HistoryViewModel(app: Application) : AndroidViewModel(app) {
     private val container = requireNotNull(PilloApp.get()).container
 
     private val dayFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
-    private val timeFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+    /** Snackbar feedback (undo feedback only; the Undo action stays inline per row). */
+    data class Snack(val message: String)
+
+    private val _snack = MutableSharedFlow<Snack>(extraBufferCapacity = 8)
+    val snack: SharedFlow<Snack> = _snack
 
     /** Undoes a scheduled dose action (PRN logs are not undoable). */
     fun undo(log: DoseLog) {
-        viewModelScope.launch { container.repository.undoDose(log.medId, log.scheduledAt) }
+        viewModelScope.launch {
+            container.repository.undoDose(log.medId, log.scheduledAt)
+            _snack.emit(Snack("Entry reverted — stock restored"))
+        }
     }
 
     val state: StateFlow<HistoryState> = combine(
         container.repository.observeAllMeds(),
         container.repository.observeLogsSince(System.currentTimeMillis() - 31L * 24 * 3600_000),
-    ) { meds, logs ->
+        container.settings.flow,
+    ) { meds, logs, settings ->
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val days: List<DayAdherence> = Adherence.windowDays(meds, logs, today, zone)
@@ -51,8 +64,9 @@ class HistoryViewModel(app: Application) : AndroidViewModel(app) {
             percent = Adherence.percent(days),
             rows = logs.map { log ->
                 val at = Instant.ofEpochMilli(log.actionAt).atZone(zone)
-                LogRow(log, at.toLocalDate().format(dayFmt), at.format(timeFmt))
+                LogRow(log, at.toLocalDate().format(dayFmt), TimeFmt.format(log.actionAt, settings.clock24h))
             },
+            clock24h = settings.clock24h,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryState())
 }

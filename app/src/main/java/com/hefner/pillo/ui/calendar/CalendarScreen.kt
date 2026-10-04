@@ -28,7 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -51,7 +53,25 @@ private val monthFmt = DateTimeFormatter.ofPattern("MMMM yyyy")
 fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Schedule") }) }) { padding ->
+    // Snackbar feedback for slot actions (with Undo), mirroring HomeScreen.
+    val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+    LaunchedEffect(Unit) {
+        viewModel.snack.collect { event ->
+            val result = snackbarHostState.showSnackbar(
+                message = event.message,
+                actionLabel = if (event.undoSlot > 0) "Undo" else null,
+                duration = androidx.compose.material3.SnackbarDuration.Short,
+            )
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed && event.undoSlot > 0) {
+                viewModel.undo(event.undoMedId, event.undoSlot)
+            }
+        }
+    }
+
+    Scaffold(
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
+        topBar = { TopAppBar(title = { Text("Schedule") }) },
+    ) { padding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
