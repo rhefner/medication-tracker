@@ -92,8 +92,15 @@ class Repository(
             ),
         )
         if (action == DoseAction.TAKEN && med.stockTrackingEnabled) {
-            val newStock = StockLogic.decrementOnTaken(true, med.amount, med.stockCount)
+            // Read the stock fresh (the domain `med` snapshot can be stale) so the
+            // refill notification fires exactly once, on the crossing event only.
+            val entity = dao.getMed(med.id)
+            val oldStock = entity?.stockCount ?: med.stockCount
+            val newStock = StockLogic.decrementOnTaken(true, med.amount, oldStock)
             dao.updateStock(med.id, newStock)
+            if (oldStock > med.refillThreshold && newStock <= med.refillThreshold) {
+                AlarmNotifier.showRefill(context, med.name, newStock)
+            }
         }
         if (!prn) scheduler.scheduleNext(med.id, med.schedule, ZonedDateTime.now())
     }

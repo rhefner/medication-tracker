@@ -17,6 +17,9 @@ object AlarmNotifier {
 
     const val CHANNEL_ID = "pillo_alarms"
 
+    /** Separate, quieter channel for low-stock refill reminders (no alarm sound). */
+    const val REFILL_CHANNEL_ID = "pillo_refills"
+
     private fun notifId(medId: Long): Int = (medId and 0x7FFFFFFL).toInt()
 
     fun ensureChannel(context: Context) {
@@ -36,6 +39,18 @@ object AlarmNotifier {
                     .build(),
             )
             enableVibration(true)
+        }
+        mgr.createNotificationChannel(channel)
+    }
+
+    fun ensureRefillChannel(context: Context) {
+        val mgr = context.getSystemService(NotificationManager::class.java) ?: return
+        val channel = NotificationChannel(
+            REFILL_CHANNEL_ID,
+            "Refill reminders",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = "Notifies when a medication's stock drops to its refill threshold"
         }
         mgr.createNotificationChannel(channel)
     }
@@ -80,6 +95,27 @@ object AlarmNotifier {
             .setFullScreenIntent(pi, true)
             .build()
         NotificationManagerCompat.from(context).notify(notifId(med.id), notification)
+    }
+
+    /**
+     * Posts a low-stock refill reminder (one per medication, replacing the previous
+     * refill notification for that med). The id is offset into a separate range so
+     * it can never collide with the alarm notification ids derived from medId.
+     */
+    fun showRefill(context: Context, medName: String, stock: Int) {
+        ensureRefillChannel(context)
+        val notification = NotificationCompat.Builder(context, REFILL_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("Refill $medName")
+            .setContentText("$stock left — time to reorder")
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(context).notify(
+            (medName.hashCode() and 0x7FFFFFFF) or 0x10000000,
+            notification,
+        )
     }
 
     fun cancel(context: Context, medId: Long) {

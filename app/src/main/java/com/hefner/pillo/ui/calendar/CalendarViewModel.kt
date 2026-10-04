@@ -57,7 +57,7 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
 
     val state: StateFlow<CalendarState> = combine(
         container.repository.observeActiveMeds(),
-        container.repository.observeLogsSince(System.currentTimeMillis() - 100L * 24 * 3600_000),
+        container.repository.observeLogsSince(System.currentTimeMillis() - 365L * 24 * 3600_000),
         container.settings.flow,
         month,
         selected,

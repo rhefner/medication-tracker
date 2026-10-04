@@ -52,7 +52,9 @@ class HistoryViewModel(app: Application) : AndroidViewModel(app) {
 
     val state: StateFlow<HistoryState> = combine(
         container.repository.observeAllMeds(),
-        container.repository.observeLogsSince(System.currentTimeMillis() - 31L * 24 * 3600_000),
+        // Full, untruncated history: 0L = every row ever logged (the adherence
+        // percentage window stays 30 days via Adherence.windowDays).
+        container.repository.observeLogsSince(0L),
         container.settings.flow,
     ) { meds, logs, settings ->
         val zone = ZoneId.systemDefault()

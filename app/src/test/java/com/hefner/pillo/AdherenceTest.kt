@@ -85,4 +85,40 @@ class AdherenceTest {
         assertEquals(2, window[1].scheduled)
         assertEquals(0, window[1].taken)
     }
+
+    @Test
+    fun `windowDays supports windows longer than 30 days`() {
+        // 40 days of perfect adherence inside a 45-day window must yield a streak of 40,
+        // i.e. windowDays(window = 45) is not silently capped at 30.
+        val today = LocalDate.parse("2026-04-01")
+        val created = today.minusDays(39)
+        val med = Medication(
+            id = 1,
+            name = "Test",
+            strength = "10 mg",
+            amount = "1",
+            notes = "",
+            colorArgb = 0L,
+            iconKey = "pill",
+            active = true,
+            schedule = Schedule(ScheduleType.DAILY, times = listOf(LocalTime.of(8, 0), LocalTime.of(20, 0))),
+            stockTrackingEnabled = false,
+            stockCount = 0,
+            refillThreshold = 0,
+            createdAtEpochDay = created.toEpochDay(),
+        )
+        var id = 0L
+        val logs = (0 until 40).flatMap { offset ->
+            val day = today.minusDays(offset.toLong())
+            listOf(LocalTime.of(8, 0), LocalTime.of(20, 0)).map { t ->
+                val slot = day.atTime(t).atZone(zone).toInstant().toEpochMilli()
+                id += 1
+                DoseLog(id = id, medId = 1, medName = "Test", scheduledAt = slot, actionAt = slot, action = DoseAction.TAKEN, prn = false)
+            }
+        }
+        val window = Adherence.windowDays(listOf(med), logs, today, zone, window = 45)
+        assertEquals(45, window.size)
+        assertEquals(40, Adherence.currentStreak(window))
+        assertEquals(100, Adherence.percent(window))
+    }
 }

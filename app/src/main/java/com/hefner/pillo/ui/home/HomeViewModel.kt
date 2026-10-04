@@ -63,7 +63,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<HomeState> =
         combine(
             container.repository.observeActiveMeds(),
-            container.repository.observeLogsSince(System.currentTimeMillis() - 31L * 24 * 3600_000),
+            // Full log set for slot-status lookups; the adherence percent window is still
+            // 30 days (Adherence.windowDays default), which matches Pillo's 30-day metric.
+            container.repository.observeLogsSince(0L),
             container.settings.flow,
             tick,
         ) { meds, logs, settings, _ ->
