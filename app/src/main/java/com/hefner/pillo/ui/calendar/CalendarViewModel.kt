@@ -136,4 +136,8 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
     fun setSlot(med: Medication, slotMillis: Long, action: DoseAction) {
         viewModelScope.launch { container.repository.logDose(med, slotMillis, action) }
     }
+
+    fun undo(medId: Long, slotMillis: Long) {
+        viewModelScope.launch { container.repository.undoDose(medId, slotMillis) }
+    }
 }

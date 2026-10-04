@@ -4,10 +4,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.Healing
+import androidx.compose.material.icons.filled.LocalDrink
 import androidx.compose.material.icons.filled.Medication
-import androidx.compose.material.icons.filled.MedicationLiquid
 import androidx.compose.material.icons.filled.Science
-import androidx.compose.material.icons.filled.Vaccine
+import androidx.compose.material.icons.filled.Vaccines
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -19,8 +19,8 @@ object MedIcons {
     val ALL = listOf(
         Entry("pill", "Pill", Icons.Filled.Medication),
         Entry("capsule", "Capsule", Icons.Filled.Medication),
-        Entry("liquid", "Liquid", Icons.Filled.MedicationLiquid),
-        Entry("shot", "Shot", Icons.Filled.Vaccine),
+        Entry("liquid", "Liquid", Icons.Filled.LocalDrink),
+        Entry("shot", "Shot", Icons.Filled.Vaccines),
         Entry("drops", "Drops", Icons.Filled.Colorize),
         Entry("cup", "Dosing cup", Icons.Filled.Science),
         Entry("water", "Water", Icons.Filled.WaterDrop),

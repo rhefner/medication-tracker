@@ -65,6 +65,7 @@ class AdherenceTest {
             amount = "1",
             notes = "",
             colorArgb = 0L,
+            iconKey = "pill",
             active = true,
             schedule = Schedule(ScheduleType.DAILY, times = listOf(LocalTime.of(8, 0), LocalTime.of(20, 0))),
             stockTrackingEnabled = false,
