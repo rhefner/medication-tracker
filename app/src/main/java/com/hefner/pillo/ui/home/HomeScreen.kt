@@ -42,6 +42,7 @@ import com.hefner.pillo.ui.util.TimeFmt
 fun HomeScreen(
     onAddMed: () -> Unit,
     onEditMed: (Long) -> Unit,
+    onOpenMeds: () -> Unit,
     showOnboarding: Boolean,
     needNotif: Boolean,
     needExact: Boolean,
@@ -52,7 +53,14 @@ fun HomeScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Pillo") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Pillo") },
+                actions = {
+                    TextButton(onClick = onOpenMeds) { Text("Meds") }
+                },
+            )
+        },
         floatingActionButton = {
             FloatingActionButton(onClick = onAddMed) {
                 Icon(Icons.Filled.Add, contentDescription = "Add medication")

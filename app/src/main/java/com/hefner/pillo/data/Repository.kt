@@ -84,11 +84,14 @@ class Repository(
     }
 
     /**
-     * Rearms every active medication. If the most recent occurrence is >= 25 min in the
-     * past and was never logged, the alarm is fired immediately (device was off/asleep).
+     * Rearms every active medication. If the most recent occurrence is 25 min..2 h in the
+     * past and was never logged, the alarm fires immediately (device was off / app updated).
+     * Older than that: silently reschedule — the slot shows as "Missed" on the Calendar
+     * instead of ringing half a day late.
      */
     suspend fun rescheduleAllAndFireMissed(now: ZonedDateTime) {
         val nowMillis = now.toInstant().toEpochMilli()
+        val fireGrace = 2 * 60 * 60_000L
         for (entity in dao.getAllMeds()) {
             if (!entity.active) continue
             val med = entity.toDomain()
@@ -96,8 +99,10 @@ class Repository(
             val prev = med.schedule.previousOccurrence(now)
             if (prev != null) {
                 val slot = prev.toInstant().toEpochMilli()
-                val overdue = nowMillis - slot > 25 * 60_000L
-                if (overdue && dao.findLog(entity.id, slot) == null) {
+                val overdueFor = nowMillis - slot
+                if (overdueFor > 25 * 60_000L && overdueFor <= fireGrace &&
+                    dao.findLog(entity.id, slot) == null
+                ) {
                     AlarmNotifier.show(context, entity, slot, snoozed = false)
                     scheduler.scheduleNext(entity.id, med.schedule, prev)
                     continue

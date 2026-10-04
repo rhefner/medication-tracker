@@ -45,6 +45,7 @@ import com.hefner.pillo.ui.calendar.CalendarScreen
 import com.hefner.pillo.ui.history.HistoryScreen
 import com.hefner.pillo.ui.home.HomeScreen
 import com.hefner.pillo.ui.medit.MedEditScreen
+import com.hefner.pillo.ui.meds.MedsScreen
 import com.hefner.pillo.ui.settings.SettingsScreen
 import com.hefner.pillo.ui.theme.PilloTheme
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -128,6 +129,7 @@ class PilloMainActivity : ComponentActivity() {
                     HomeScreen(
                         onAddMed = { nav.navigate("edit?medId=0") },
                         onEditMed = { id -> nav.navigate("edit?medId=$id") },
+                        onOpenMeds = { nav.navigate("meds") { launchSingleTop = true } },
                         showOnboarding = !permsGranted,
                         needNotif = needNotif,
                         needExact = needExact,
@@ -152,6 +154,7 @@ class PilloMainActivity : ComponentActivity() {
                     MedEditScreen(medId = medId, onDone = { nav.popBackStack() })
                 }
                 composable("calendar") { CalendarScreen() }
+                composable("meds") { MedsScreen(onEditMed = { id -> nav.navigate("edit?medId=$id") }) }
                 composable("history") { HistoryScreen() }
                 composable("settings") { SettingsScreen() }
             }
