@@ -27,6 +27,8 @@ class SettingsStore(@Suppress("unused") private val dao: PilloDao, private val c
         val themeMode: String = "system",
         /** Custom alarm sound; empty = system default alarm. */
         val alarmSoundUri: String = "",
+        /** True once the user dismissed the first-run welcome card on Home. */
+        val welcomeDismissed: Boolean = false,
     )
 
     private val _state = MutableStateFlow(Snapshot())
@@ -44,6 +46,7 @@ class SettingsStore(@Suppress("unused") private val dao: PilloDao, private val c
     private val KEY_CLOCK24 = booleanPreferencesKey("clock_24h")
     private val KEY_THEME = stringPreferencesKey("theme_mode")
     private val KEY_SOUND = stringPreferencesKey("alarm_sound_uri")
+    private val KEY_WELCOME = booleanPreferencesKey("welcome_dismissed")
 
     /** Loads persisted values into memory. Call once at app start. */
     suspend fun refresh() {
@@ -58,6 +61,7 @@ class SettingsStore(@Suppress("unused") private val dao: PilloDao, private val c
             clock24h = prefs[KEY_CLOCK24] ?: false,
             themeMode = prefs[KEY_THEME] ?: "system",
             alarmSoundUri = sound,
+            welcomeDismissed = prefs[KEY_WELCOME] ?: false,
         )
     }
 
@@ -112,6 +116,11 @@ class SettingsStore(@Suppress("unused") private val dao: PilloDao, private val c
     suspend fun setAlarmSoundUri(uri: String) {
         val validated = if (uri.isBlank() || isPlayableSound(uri)) uri else ""
         store.edit { it[KEY_SOUND] = validated }
+        refresh()
+    }
+
+    suspend fun setWelcomeDismissed(dismissed: Boolean) {
+        store.edit { it[KEY_WELCOME] = dismissed }
         refresh()
     }
 

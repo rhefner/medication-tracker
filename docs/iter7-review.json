@@ -1,0 +1,32 @@
+[
+  {
+    "issue": "No data export/backup anywhere in the app (Pillo parity gap #13: Pillo has backup + cross-device sync). App copy promises 'all data stays on this device' but the user has zero way to get dose history or med data OUT — a factory reset, lost phone, or ROM flash silently destroys the entire medication history, which for a medical-adherence app is data loss, not a convenience gap.",
+    "severity": "high",
+    "evidence": "grep for export/backup/csv/FileProvider/ACTION_CREATE_DOCUMENT across app/src/main returns only `timesCsv` schedule encoding (PilloDatabase.kt:32, ScheduleCodec) — no user-facing export exists. AndroidManifest.xml declares only 2 activities + 2 receivers; no FileProvider, no document-picker contract anywhere. SettingsScreen.kt has no export section.",
+    "fix": "Add an 'Export data (CSV)' card in SettingsScreen: use ActivityResultContracts.CreateDocument(\"text/csv\") to write (a) dose-log CSV (date, time, med name, action TAKEN/SKIPPED/SNOOZED) and (b) meds CSV (name, strength, amount, schedule, stock). Read rows via a new PilloDao query, write through content-resolver to the picked URI, snackbar on success/failure. ~30 min, no permissions needed (SAF, no storage permission)."
+  },
+  {
+    "issue": "Numeric text fields in the med editor become permanently uneditable after any non-digit keystroke, and dose amounts like '1.5' (the app's own documented format) cannot be typed. No validation errors surface either: empty/garbage input silently reverts to defaults on save.",
+    "severity": "high",
+    "evidence": "MedEditScreen.kt:267-301 — 'Days', 'Units left', 'Refill at' each do `v.toIntOrNull()?.let { n -> vm.update {...} }`. Type one letter or delete all digits and the displayed value can never change again (every subsequent edit fails toIntOrNull and is discarded) with no error text. MedEditViewModel.kt:113/135: amount goes to `parseDoseUnits` but '1.5' can never be entered because toIntOrNull rejects the '.'; refillThreshold/threshold silently coerceAtLeast(0..1) on save while the UI keeps showing the stale/0 value.",
+    "fix": "Store raw strings in MedForm (amountText, intervalDaysText, stockText, thresholdText), bind OutlinedTextField value directly to them, and parse+validate on save with `isError`/`supportingText` shown inline (e.g. 'Enter a number ≥ 1'). Add unit tests for parse of '1.5', '', '-3'. ~45 min."
+  },
+  {
+    "issue": "Doses that fire during a call, and doses that auto-expire after 30 min, are silently snoozed into limbo: no DoseLog is written, so they appear neither as taken nor as MISSED anywhere — History/adherence under-report and the user gets no signal that an unanswered dose quietly expired and will re-fire forever until manually resolved.",
+    "severity": "medium-high",
+    "evidence": "AlarmActivity.kt:103-105 — when autoSnoozeInCall && isInCall(), onCreate calls `doSnooze(snoozeDefault)` with no DoseAction/log write; AlarmActivity.kt:111 — the 30-min expiry Runnable is `Runnable { if (!isResolved) doSnooze(snoozeDefault) }`, also log-less. Contrast the 4h catch-up path (Repository.kt ~:131) which deliberately writes an honest SKIPPED log — same principle not applied in-app.",
+    "fix": "Route in-call auto-snooze and 30-min expiry through the same `complete(DoseAction.SKIPPED/…)` path (or add DoseAction.EXPIRED) so History shows an honest row and adherence % isn't inflated; keep the re-fire semantics intact. Add one unit test asserting a log row exists after expiry. ~30-45 min."
+  },
+  {
+    "issue": "Zero widgets / quick-actions (Pillo parity gap #10: Med Cabinet widget + Log History widget). Logging a taken dose from outside the app is Pillo's most-used flow; here a user must unlock → open app → find Today → scroll to the card. The only quick affordance is the Home FAB → add-med (HomeScreen.kt:86-87).",
+    "severity": "medium",
+    "evidence": "grep for glance/appwidget/RemoteViews/glance-id across app/src/main + build.gradle.kts: zero matches. AndroidManifest.xml has no receiver/service other than AlarmReceiver/BootReceiver; no widget provider entries.",
+    "fix": "Cheapest parity win first: add take/skip notification actions (addAction with RESULT-data intent back into the existing log path) on the dose notification in AlarmNotifier.kt, then a Glance 'Next doses' home-screen widget showing the next 2 slots with one-tap log. ~60 min for the notification-actions half. ~45 min for the widget half; can be split. ~60 min total."
+  },
+  {
+    "issue": "First-run onboarding is only a permissions gate, not onboarding: once notification+exact-alarm permissions are granted the card disappears, and a brand-new user with zero meds sees a bare 'No medications yet. Tap + to add one.' text line — no explanation of the flow (add med → pick schedule → alarms fire) and no path to a sample/template med.",
+    "severity": "medium",
+    "evidence": "PilloMainActivity.kt:133 `showOnboarding = !permsGranted` — the flag's only trigger is permission state (HomeScreen.kt:98-121 renders the permissions card, which self-hides once perms are on). HomeScreen.kt:198-206 is the entire first-run empty state: one bodyMedium Text, no CTA button (the + FAB is icon-only, contentDescription 'Add medication').",
+    "fix": "Two-part: (a) keep the perms card but add a first-run welcome card (shown when meds.isEmpty() && !dismissedPref) explaining add-med → schedule → alarm and featuring a filled 'Add your first medication' Button wired to onAddMed, (b) persist a dismissed flag in SettingsStore so it can be re-shown/hidden. Fix adjacent nit while in SettingsScreen: footer hardcodes 'v1.2.0' while build.gradle.kts:17 is versionName 1.10.0-ux6 — read BuildConfig.VERSION_NAME instead. ~30-45 min."
+  }
+]

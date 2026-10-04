@@ -36,6 +36,11 @@ class Repository(
 
     suspend fun findLog(medId: Long, slotMillis: Long): DoseLogEntity? = dao.findLog(medId, slotMillis)
 
+    /** One-shot snapshot reads for the CSV export (point-in-time, not an observable stream). */
+    suspend fun getAllMeds(): List<Medication> = dao.getAllMeds().map { it.toDomain() }
+
+    suspend fun getAllLogs(): List<DoseLog> = dao.getAllLogs().map { it.toDomain() }
+
     /**
      * Reverts a scheduled dose action (undo). PRN logs (slot -1) are not undoable.
      * Undoing a TAKEN entry restores the stock that taking it had decremented.

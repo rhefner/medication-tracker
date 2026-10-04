@@ -1,7 +1,7 @@
 package com.hefner.pillo.domain
 
 /** Actions a user can take on a dose. */
-enum class DoseAction { TAKEN, SKIPPED, SNOOZED }
+enum class DoseAction { TAKEN, SKIPPED, SNOOZED, EXPIRED }
 
 /** One recorded dose event (scheduled slot or PRN self-log). */
 data class DoseLog(

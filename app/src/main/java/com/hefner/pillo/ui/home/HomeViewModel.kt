@@ -142,6 +142,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         if (log != null) {
             return when (log.action) {
                 DoseAction.SKIPPED -> DoseUiStatus.SKIPPED
+                DoseAction.EXPIRED -> DoseUiStatus.SKIPPED
                 DoseAction.TAKEN ->
                     if (log.actionAt > slotMillis + 60 * 60_000L) DoseUiStatus.LATE else DoseUiStatus.TAKEN
                 DoseAction.SNOOZED -> DoseUiStatus.DUE

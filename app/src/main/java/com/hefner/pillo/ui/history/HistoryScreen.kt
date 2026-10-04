@@ -93,6 +93,7 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                             com.hefner.pillo.domain.DoseAction.TAKEN -> "Taken" to MaterialTheme.colorScheme.primary
                             com.hefner.pillo.domain.DoseAction.SKIPPED -> "Skipped" to MaterialTheme.colorScheme.onSurfaceVariant
                             com.hefner.pillo.domain.DoseAction.SNOOZED -> "Snoozed" to MaterialTheme.colorScheme.onSurfaceVariant
+                            com.hefner.pillo.domain.DoseAction.EXPIRED -> "Expired" to MaterialTheme.colorScheme.error
                         }
                         if (!row.log.prn && row.log.scheduledAt > 0) {
                             TextButton(onClick = { viewModel.undo(row.log) }) { Text("Undo") }

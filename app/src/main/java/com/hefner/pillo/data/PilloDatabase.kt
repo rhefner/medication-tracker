@@ -118,6 +118,9 @@ interface PilloDao {
 
     @Insert
     suspend fun insertLog(log: DoseLogEntity): Long
+
+    @Query("SELECT * FROM dose_logs ORDER BY actionAt ASC")
+    suspend fun getAllLogs(): List<DoseLogEntity>
 }
 
 @Database(
