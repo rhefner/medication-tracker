@@ -13,8 +13,8 @@ android {
         applicationId = "com.hefner.pillo"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "1.15.0-ux11"
+        versionCode = 17
+        versionName = "1.16.0-ux12"
     }
 
     buildTypes {
@@ -72,6 +72,7 @@ dependencies {
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
+    implementation("androidx.glance:glance-appwidget:1.1.1")
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 

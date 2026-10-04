@@ -9,6 +9,7 @@ import com.hefner.pillo.domain.DoseLog
 import com.hefner.pillo.domain.Medication
 import com.hefner.pillo.domain.PrnDedup
 import com.hefner.pillo.domain.StockLogic
+import com.hefner.pillo.ui.widget.refreshNextDoseWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -165,6 +166,7 @@ class Repository(
         }
         if (refill != null) AlarmNotifier.showRefill(context, med.name, refill)
         if (!prn) scheduler.scheduleNext(med.id, med.schedule, ZonedDateTime.now())
+        if (written) refreshNextDoseWidgets(context)
         return written
     }
 
