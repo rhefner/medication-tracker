@@ -12,3 +12,5 @@ Branch: `ux-hardening`. Base: v1.4.0 (versionCode 5, commit a5758c1).
 Reviewer C failed (audited wrong repo — NAS reorg artifacts); discarded. Lenses A+B provided 10 findings.
 
 | 2 | 2026-10-04 | B2: silent actions on Calendar/History (high, undo re-increments stock silently), silent delete result (med), refill cards dead ends (med), History ignores 12/24h clock (med), dead Archived AssistChip (med) | snackbars+undo on Calendar & History, delete feedback in Meds, refill tap-to-edit, TimeFmt in History, shared StatusBadge, interval anchor preserved on edit (parity reviewer hallucinated again — discarded) | 1.6.0-ux2 (vc7) | ✅ build+20/20 tests verified by parent, commit 622b0ec, APK sha 731d4bf8… |
+
+| 3 | 2026-10-04 | Structural (promoted from iter-1 deferrals): history truncated at 31/100 days; refill threshold never notifies (passive banner only) | History/Home observe all logs (percent still 30d per Pillo metric), Calendar 365d, new AdherenceTest proves 45-day windows; pillо_refills notification channel + crossing-only showRefill on stock decrement | 1.7.0-ux3 (vc8) | ✅ build+21/21 tests verified by parent, commit 453d18b, APK sha 3d614db5… |
