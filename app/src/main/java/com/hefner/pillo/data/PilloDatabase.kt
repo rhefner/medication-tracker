@@ -109,6 +109,9 @@ interface PilloDao {
     @Query("SELECT * FROM dose_logs WHERE medId = :medId AND scheduledAt = :slot LIMIT 1")
     suspend fun findLog(medId: Long, slot: Long): DoseLogEntity?
 
+    @Query("SELECT * FROM dose_logs WHERE medId = :medId AND prn = 1 ORDER BY actionAt DESC LIMIT 1")
+    suspend fun lastPrnLog(medId: Long): DoseLogEntity?
+
     @Query("DELETE FROM dose_logs WHERE medId = :medId AND scheduledAt = :slot")
     suspend fun deleteLogFor(medId: Long, slot: Long)
 

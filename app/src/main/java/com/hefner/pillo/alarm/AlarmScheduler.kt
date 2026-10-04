@@ -7,15 +7,20 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import com.hefner.pillo.domain.Schedule
+import java.util.concurrent.ConcurrentHashMap
 import java.time.ZonedDateTime
 
 /**
  * Schedules exact alarms. One pending MAIN alarm per medication (the next occurrence),
- * plus short-lived SNOOZE alarms that re-fire the same slot.
+ * plus short-lived SNOOZE alarms that re-fire the same slot. Armed slots are tracked
+ * per medication so [cancel] can tear a med's whole alarm state down on delete/disable.
  */
 class AlarmScheduler(private val context: Context) {
 
     private val manager: AlarmManager get() = context.getSystemService(AlarmManager::class.java)
+
+    /** medId -> (slotMillis, kind) pairs armed during this process lifetime. */
+    private val armed = ConcurrentHashMap<Long, MutableSet<Pair<Long, String>>>()
 
     fun alarmIntent(medId: Long, slotMillis: Long, kind: String): Intent =
         Intent(context, AlarmReceiver::class.java).apply {
@@ -41,12 +46,50 @@ class AlarmScheduler(private val context: Context) {
     /** Schedules the next occurrence strictly after [from]; cancels if none. */
     fun scheduleNext(medId: Long, schedule: Schedule, from: ZonedDateTime) {
         val next = schedule.nextOccurrenceAfter(from) ?: return
-        setExact(next.toInstant().toEpochMilli(), pendingIntent(medId, next.toInstant().toEpochMilli(), AlarmReceiver.KIND_MAIN))
+        arm(medId, next.toInstant().toEpochMilli(), AlarmReceiver.KIND_MAIN, next.toInstant().toEpochMilli())
     }
 
     /** Re-fires the same dose slot at [atMillis] (snooze). */
     fun scheduleSnooze(medId: Long, slotMillis: Long, atMillis: Long) {
-        setExact(atMillis, pendingIntent(medId, slotMillis, AlarmReceiver.KIND_SNOOZE))
+        arm(medId, slotMillis, AlarmReceiver.KIND_SNOOZE, atMillis)
+    }
+
+    /** Cancels every armed MAIN/SNOOZE alarm tracked for [medId]. */
+    fun cancel(medId: Long) {
+        val slots = armed.remove(medId) ?: return
+        slots.forEach { (slot, kind) ->
+            runCatching { manager.cancel(pendingIntent(medId, slot, kind)) }
+        }
+    }
+
+    /**
+     * Daily "chain keeper": a 24h repeating inexact alarm that re-runs the full
+     * reschedule pass, so a chain that died silently is revived within a day.
+     */
+    fun scheduleChainKeeper() {
+        val pi = PendingIntent.getBroadcast(
+            context,
+            CHAIN_KEEPER_REQUEST,
+            Intent(context, AlarmReceiver::class.java).apply {
+                action = AlarmReceiver.ACTION_CHAIN_KEEPER
+                data = Uri.parse("pillo://alarm/chain-keeper")
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        runCatching {
+            manager.cancel(pi) // never stack duplicates on re-arm
+            manager.setRepeating(
+                AlarmManager.RTC_WAKEUP,
+                System.currentTimeMillis() + CHAIN_KEEPER_PERIOD_MILLIS,
+                CHAIN_KEEPER_PERIOD_MILLIS,
+                pi,
+            )
+        }
+    }
+
+    private fun arm(medId: Long, slotMillis: Long, kind: String, fireAtMillis: Long) {
+        armed.getOrPut(medId) { ConcurrentHashMap.newKeySet() }.add(slotMillis to kind)
+        setExact(fireAtMillis, pendingIntent(medId, slotMillis, kind))
     }
 
     private fun setExact(atMillis: Long, pi: PendingIntent) {
@@ -56,5 +99,10 @@ class AlarmScheduler(private val context: Context) {
         } else {
             manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pi)
         }
+    }
+
+    companion object {
+        private const val CHAIN_KEEPER_REQUEST = 0x5AC0
+        private const val CHAIN_KEEPER_PERIOD_MILLIS = 24L * 60L * 60_000L
     }
 }

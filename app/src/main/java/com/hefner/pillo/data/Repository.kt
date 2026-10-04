@@ -6,6 +6,7 @@ import com.hefner.pillo.alarm.AlarmScheduler
 import com.hefner.pillo.domain.DoseAction
 import com.hefner.pillo.domain.DoseLog
 import com.hefner.pillo.domain.Medication
+import com.hefner.pillo.domain.PrnDedup
 import com.hefner.pillo.domain.StockLogic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -52,15 +53,26 @@ class Repository(
         }
     }
 
-    /** Inserts or updates a medication and (re)schedules its next alarm. */
+    /**
+     * Inserts or updates a medication. An active med gets its next alarm (re)armed;
+     * a disabled/PRN med has its armed alarms and pinned notification torn down,
+     * so a stale alarm can never fire-and-no-op after the schedule went away.
+     */
     suspend fun saveMedication(entity: MedicationEntity) {
         val id = dao.upsertMed(entity)
         val saved = entity.copy(id = id)
-        if (saved.active) scheduler.scheduleNext(id, saved.toSchedule(), ZonedDateTime.now())
-        else scheduler.scheduleNext(id, saved.toSchedule(), ZonedDateTime.now())
+        if (saved.active && saved.toSchedule().isActive()) {
+            scheduler.scheduleNext(id, saved.toSchedule(), ZonedDateTime.now())
+        } else {
+            scheduler.cancel(id)
+            AlarmNotifier.cancel(context, id)
+        }
     }
 
+    /** Deletes the row and tears down its armed alarms + pinned notification. */
     suspend fun deleteMedication(id: Long) {
+        scheduler.cancel(id)
+        AlarmNotifier.cancel(context, id)
         dao.deleteMed(id)
     }
 
@@ -81,6 +93,13 @@ class Repository(
         // Dedup guard: a slot that already has a log (e.g. alarm re-fire after the
         // user already acted in-app) must never produce a second log row.
         if (!prn && slotMillis >= 0 && dao.findLog(med.id, slotMillis) != null) return
+        // PRN double-tap guard: a second PRN log for the same med inside the dedup
+        // window (e.g. an accidental double-tap, or screen-off re-tap) is dropped so
+        // stock and adherence are not drained twice for one dose.
+        if (prn) {
+            val last = dao.lastPrnLog(med.id)?.actionAt
+            if (PrnDedup.isDuplicate(last, actionAtMillis, PrnDedup.WINDOW_MILLIS)) return
+        }
         dao.insertLog(
             DoseLogEntity(
                 medId = med.id,
@@ -125,7 +144,7 @@ class Repository(
                 if (overdueFor > 25 * 60_000L && overdueFor <= fireGrace &&
                     dao.findLog(entity.id, slot) == null
                 ) {
-                    AlarmNotifier.show(context, entity, slot, snoozed = false)
+                    AlarmNotifier.show(context, entity, slot, snoozed = false, soundUri = settings.snapshot.alarmSoundUri)
                     scheduler.scheduleNext(entity.id, med.schedule, prev)
                     continue
                 }

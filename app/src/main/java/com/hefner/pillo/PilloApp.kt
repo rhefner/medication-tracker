@@ -30,8 +30,15 @@ class AppContainer(context: Context) {
         rescheduleAllAndFireMissed()
     }
 
+    /**
+     * Re-arms every chain after boot / time-zone change / clock change, and keeps the
+     * 24h chain keeper alive so a silently-dead chain revives within a day.
+     */
     fun rescheduleAllAndFireMissed() {
-        scope.launch { repository.rescheduleAllAndFireMissed(ZonedDateTime.now()) }
+        scope.launch {
+            scheduler.scheduleChainKeeper()
+            repository.rescheduleAllAndFireMissed(ZonedDateTime.now())
+        }
     }
 }
 
@@ -47,6 +54,7 @@ class PilloApp : Application() {
         container.start()
     }
 
+    /** Cancel-safe: also refreshes the daily chain keeper so a dead chain revives. */
     fun restartAlarms() {
         if (::container.isInitialized) container.rescheduleAllAndFireMissed()
     }
