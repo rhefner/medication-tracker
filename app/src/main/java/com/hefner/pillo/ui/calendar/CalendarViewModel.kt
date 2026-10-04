@@ -141,16 +141,22 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setSlot(med: Medication, slotMillis: Long, action: DoseAction) {
         viewModelScope.launch {
-            container.repository.logDose(med, slotMillis, action)
-            val verb = if (action == DoseAction.TAKEN) "taken" else "skipped"
-            _snack.emit(Snack("${med.name} $verb", med.id, slotMillis))
+            val written = container.repository.logDose(med, slotMillis, action)
+            if (written) {
+                val verb = if (action == DoseAction.TAKEN) "taken" else "skipped"
+                _snack.emit(Snack("${med.name} $verb", med.id, slotMillis))
+            } else {
+                _snack.emit(Snack("Already logged"))
+            }
         }
     }
 
     fun undo(medId: Long, slotMillis: Long) {
         viewModelScope.launch {
-            container.repository.undoDose(medId, slotMillis)
-            _snack.emit(Snack("Entry reverted — stock restored"))
+            val reverted = container.repository.undoDose(medId, slotMillis)
+            _snack.emit(
+                Snack(if (reverted) "Entry reverted — stock restored" else "Nothing to undo"),
+            )
         }
     }
 }

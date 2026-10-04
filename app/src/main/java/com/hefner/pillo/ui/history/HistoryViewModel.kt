@@ -42,11 +42,11 @@ class HistoryViewModel(app: Application) : AndroidViewModel(app) {
     private val _snack = MutableSharedFlow<Snack>(extraBufferCapacity = 8)
     val snack: SharedFlow<Snack> = _snack
 
-    /** Undoes a scheduled dose action (PRN logs are not undoable). */
+    /** Undoes a dose action (scheduled or PRN — PRN rows key on their action millis). */
     fun undo(log: DoseLog) {
         viewModelScope.launch {
-            container.repository.undoDose(log.medId, log.scheduledAt)
-            _snack.emit(Snack("Entry reverted — stock restored"))
+            val reverted = container.repository.undoDose(log.medId, log.scheduledAt)
+            _snack.emit(Snack(if (reverted) "Entry reverted — stock restored" else "Nothing to undo"))
         }
     }
 

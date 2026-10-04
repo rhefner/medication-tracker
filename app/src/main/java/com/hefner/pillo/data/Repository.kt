@@ -50,11 +50,14 @@ class Repository(
     /** Import path: REPLACE on the (medId, scheduledAt) unique index — idempotent. */
     suspend fun insertLogReplace(log: DoseLogEntity) = dao.insertLog(log)
 
-    /** Reverts a dose action (undo). Works for scheduled AND PRN logs now. */
-    suspend fun undoDose(medId: Long, slotMillis: Long) {
-        if (slotMillis < 0) return
-        db.withTransaction {
-            val log = dao.findLog(medId, slotMillis) ?: return@withTransaction
+    /**
+     * Reverts a dose action (undo). Works for scheduled AND PRN logs.
+     * Returns true only when a log row was actually deleted; false = nothing to undo.
+     */
+    suspend fun undoDose(medId: Long, slotMillis: Long): Boolean {
+        if (slotMillis < 0) return false
+        return db.withTransaction {
+            val log = dao.findLog(medId, slotMillis) ?: return@withTransaction false
             dao.deleteLogFor(medId, slotMillis)
             if (log.action == DoseAction.TAKEN.name) {
                 val med = dao.getMed(medId)
@@ -63,6 +66,7 @@ class Repository(
                     dao.updateStock(medId, med.stockCount + restore)
                 }
             }
+            true
         }
     }
 
@@ -101,8 +105,11 @@ class Repository(
 
     /**
      * Records a dose action. For scheduled slots [slotMillis] is the slot's epoch millis;
-     * for PRN self-logs it is ignored and the log is written with scheduledAt = -1.
+     * for PRN self-logs the log is keyed on [actionAtMillis] (scheduledAt mirrors the
+     * action instant, so every PRN dose is unique per action).
      * Taking a scheduled (or PRN) dose decrements stock when tracking is enabled.
+     * Returns true when a log row was actually written, false when the write was
+     * deduped (existing slot log / PRN double-tap inside the dedup window).
      */
     suspend fun logDose(
         med: Medication,
@@ -110,15 +117,15 @@ class Repository(
         action: DoseAction,
         prn: Boolean = false,
         actionAtMillis: Long = System.currentTimeMillis(),
-    ) {
+    ): Boolean {
         // Dedup guard: a slot that already has a log (e.g. alarm re-fire after the
         // user already acted in-app) must never produce a second log row. The whole
         // read -> insert -> stock-decrement sequence runs in ONE DB transaction, so
         // two concurrent writers (alarm re-fire + in-app tap) can never both observe
         // "no log yet" and double-decrement the stock.
-        val refill = db.withTransaction {
+        val (written, refill) = db.withTransaction {
             if (!prn && slotMillis >= 0 && dao.findLog(med.id, slotMillis) != null) {
-                return@withTransaction null
+                return@withTransaction false to null
             }
             // PRN double-tap guard: a second PRN log for the same med inside the dedup
             // window (e.g. an accidental double-tap, or screen-off re-tap) is dropped so
@@ -126,7 +133,7 @@ class Repository(
             if (prn) {
                 val last = dao.lastPrnLog(med.id)?.actionAt
                 if (PrnDedup.isDuplicate(last, actionAtMillis, PrnDedup.WINDOW_MILLIS)) {
-                    return@withTransaction null
+                    return@withTransaction false to null
                 }
             }
             dao.insertLog(
@@ -139,7 +146,7 @@ class Repository(
                     prn = prn,
                 ),
             )
-            if (action == DoseAction.TAKEN && med.stockTrackingEnabled) {
+            val refillAfter = if (action == DoseAction.TAKEN && med.stockTrackingEnabled) {
                 // Read the stock fresh (the domain `med` snapshot can be stale) so the
                 // refill notification fires exactly once, on the crossing event only.
                 val entity = dao.getMed(med.id)
@@ -154,9 +161,11 @@ class Repository(
             } else {
                 null
             }
+            true to refillAfter
         }
         if (refill != null) AlarmNotifier.showRefill(context, med.name, refill)
         if (!prn) scheduler.scheduleNext(med.id, med.schedule, ZonedDateTime.now())
+        return written
     }
 
     /**

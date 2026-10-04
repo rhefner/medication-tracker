@@ -63,15 +63,16 @@ data class MedicationEntity(
 
 @Entity(
     tableName = "dose_logs",
-    // DB-level dedup backstop: (medId, scheduledAt) is unique (PRN rows share
-    // scheduledAt = -1, so a med keeps exactly one PRN row).
+    // DB-level dedup backstop: (medId, scheduledAt) is unique (PRN rows use a
+    // unique per-action key — scheduledAt mirrors actionAtMillis — so every PRN
+    // dose keeps its own row).
     indices = [Index(value = ["medId", "scheduledAt"], unique = true)],
 )
 data class DoseLogEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val medId: Long,
     val medName: String,
-    /** Epoch millis of the scheduled slot; -1 for PRN. */
+    /** Epoch millis of the scheduled slot; for PRN self-logs this mirrors actionAt (unique per action). */
     val scheduledAt: Long,
     val actionAt: Long,
     val action: String,

@@ -41,9 +41,10 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Restores a previously exported CSV: parses the same sections/columns exportCsv
-     * writes ('# medications' then '# dose_log'), re-inserts meds preserving ids
-     * (REPLACE semantics) and logs via insertLog REPLACE — idempotent thanks to the
-     * v2 unique index on (medId, scheduledAt).
+     * writes ('# medications' then '# dose_log'). Re-import is idempotent: a med row
+     * whose name matches an existing medication upserts OVER that row (same id,
+     * REPLACE) instead of inserting a duplicate; logs carry raw epoch-millis keys
+     * so (medId, scheduledAt) round-trips exactly via insertLog REPLACE.
      */
     fun importCsv(context: android.content.Context, uri: android.net.Uri) {
         val text = context.contentResolver.openInputStream(uri)?.use {
@@ -69,21 +70,30 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         kotlinx.coroutines.runBlocking {
             for (r in medRows) {
                 // name,strength,amount,active,scheduleType,stockCount,refillThreshold
-                container.repository.saveMedication(
+                // Re-import must not duplicate: reuse the existing row's id when the
+                // name already exists (REPLACE on the autoGenerate PK).
+                val existing = container.repository.findMedByName(r[0])
+                val entity = if (existing != null) {
+                    existing.copy(
+                        strength = r[1], amount = r[2],
+                        active = r[3].toBoolean(), scheduleType = r[4],
+                        stockCount = r[5].toIntOrNull() ?: existing.stockCount,
+                        refillThreshold = r[6].toIntOrNull() ?: existing.refillThreshold,
+                    )
+                } else {
                     MedicationEntity(
                         name = r[0], strength = r[1], amount = r[2],
                         active = r[3].toBoolean(), scheduleType = r[4],
                         stockCount = r[5].toIntOrNull() ?: 0,
                         refillThreshold = r[6].toIntOrNull() ?: 5,
-                    ),
-                )
+                    )
+                }
+                container.repository.saveMedication(entity)
             }
             for (r in logRows) {
-                // scheduledAt,takenAt,med,action,prn
-                val zone = java.time.ZoneId.systemDefault()
-                val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
-                val sched = if (r[0].isBlank()) -1L else java.time.LocalDateTime.parse(r[0], fmt).atZone(zone).toInstant().toEpochMilli()
-                val taken = java.time.LocalDateTime.parse(r[1], fmt).atZone(zone).toInstant().toEpochMilli()
+                // scheduledAt,takenAt,med,action,prn — epoch millis, no format round-trip
+                val sched = r[0].toLongOrNull() ?: continue
+                val taken = r[1].toLongOrNull() ?: continue
                 val medId = container.repository.findMedByName(r[2])?.id ?: continue
                 container.repository.insertLogReplace(
                     DoseLogEntity(
@@ -123,8 +133,6 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun exportCsv(context: android.content.Context, uri: android.net.Uri) {
         val meds = kotlinx.coroutines.runBlocking { container.repository.getAllMeds() }
         val logs = kotlinx.coroutines.runBlocking { container.repository.getAllLogs() }
-        val zone = java.time.ZoneId.systemDefault()
-        val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
         context.contentResolver.openOutputStream(uri)?.use { out ->
             out.bufferedWriter().use { w ->
                 w.appendLine("# medications")
@@ -140,16 +148,15 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 w.appendLine()
                 w.appendLine("# dose_log")
+                // Raw epoch-millis keys (no minute-format round-trip): PRN rows carry
+                // scheduledAt == takenAt (actionAtMillis), matching the logDose PRN shape.
                 w.appendLine("scheduledAt,takenAt,med,action,prn")
                 val nameById = meds.associate { it.id to it.name }
                 for (l in logs.sortedBy { it.actionAt }) {
-                    val sched = if (l.scheduledAt > 0) {
-                        java.time.Instant.ofEpochMilli(l.scheduledAt).atZone(zone).format(fmt)
-                    } else ""
-                    val taken = java.time.Instant.ofEpochMilli(l.actionAt).atZone(zone).format(fmt)
                     w.appendLine(
                         listOf(
-                            sched, taken, nameById[l.medId] ?: "med#${l.medId}",
+                            l.scheduledAt.toString(), l.actionAt.toString(),
+                            nameById[l.medId] ?: "med#${l.medId}",
                             l.action.name, l.prn.toString(),
                         ).joinToString(",") { v -> "\"" + v.replace("\"", "\"\"") + "\"" },
                     )

@@ -168,29 +168,33 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun take(med: Medication, slotMillis: Long) {
         viewModelScope.launch {
-            container.repository.logDose(med, slotMillis, DoseAction.TAKEN)
-            _snack.emit(Snack("${med.name} taken", med.id, slotMillis))
+            val written = container.repository.logDose(med, slotMillis, DoseAction.TAKEN)
+            _snack.emit(
+                if (written) Snack("${med.name} taken", med.id, slotMillis) else Snack("Already logged"),
+            )
         }
     }
 
     fun skip(med: Medication, slotMillis: Long) {
         viewModelScope.launch {
-            container.repository.logDose(med, slotMillis, DoseAction.SKIPPED)
-            _snack.emit(Snack("${med.name} skipped", med.id, slotMillis))
+            val written = container.repository.logDose(med, slotMillis, DoseAction.SKIPPED)
+            _snack.emit(
+                if (written) Snack("${med.name} skipped", med.id, slotMillis) else Snack("Already logged"),
+            )
         }
     }
 
     fun undo(medId: Long, slotMillis: Long) {
         viewModelScope.launch {
-            container.repository.undoDose(medId, slotMillis)
-            _snack.emit(Snack("Entry reverted"))
+            val reverted = container.repository.undoDose(medId, slotMillis)
+            _snack.emit(Snack(if (reverted) "Entry reverted" else "Nothing to undo"))
         }
     }
 
     fun takePrn(med: Medication) {
         viewModelScope.launch {
-            container.repository.logDose(med, 0L, DoseAction.TAKEN, prn = true)
-            _snack.emit(Snack("${med.name} logged"))
+            val written = container.repository.logDose(med, 0L, DoseAction.TAKEN, prn = true)
+            _snack.emit(if (written) Snack("${med.name} logged") else Snack("Already logged"))
         }
     }
 

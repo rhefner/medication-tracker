@@ -1,0 +1,32 @@
+[
+  {
+    "issue": "P1 VERIFIED: PRN scheduledAt=actionAtMillis is safe across consumers. Adherence.windowDays filters !it.prn before scheduledAt>=0; HomeViewModel slot-lookup keys (medId,scheduledAt) and skips PRN meds; CalendarViewModel logsBySlot only probes real slot millis; undoDose guard (slotMillis<0) and logDose dedup guards now match the new PRN value. No logic assumes PRN==-1. Remaining rot: stale comments claiming PRN uses -1 (PilloDatabase.kt L66-67, Repository.kt L104) and dead UI gate (see next finding).",
+    "severity": "low",
+    "evidence": "Repository.kt L136/L55; Adherence.kt L54-58; HomeViewModel.kt L95-98; CalendarViewModel.kt L68",
+    "fix": "Update the -1 comments in PilloDatabase.kt/Repository.kt to 'unique per action (actionAtMillis)'; no code change."
+  },
+  {
+    "issue": "PRN undo is dead in the UI: HistoryScreen hides the Undo button for PRN rows, though undoDose now supports PRN (deletes the (medId,actionAtMillis) row and restores stock). HistoryViewModel comment still says PRN is not undoable.",
+    "severity": "medium",
+    "evidence": "HistoryScreen.kt L98-99 `if (!row.log.prn && row.log.scheduledAt > 0)`; HistoryViewModel.kt L46-49 + comment; Repository.undoDose works for PRN",
+    "fix": "Show Undo when scheduledAt > 0 (drop `!prn`), or if PRN-undo is undesired, keep the gate but fix the misleading comments/messages."
+  },
+  {
+    "issue": "CSV import is not idempotent for the medications section: each import re-inserts every med as a NEW row (autoGenerate id=0, REPLACE never fires since no id is carried in the CSV), duplicating meds on re-import; log rows then resolve to a duplicate med via findMedByName.",
+    "severity": "high",
+    "evidence": "SettingsViewModel.importCsv L70-80 builds MedicationEntity without id -> dao.upsertMed REPLACE on autoGenerate PK; second import = full med duplication",
+    "fix": "Either look up findMedByName first and reuse its id (replace by natural key), or delete matching meds before re-insert; add an id column to the CSV export."
+  },
+  {
+    "issue": "Snackbar result not gated on outcome: setSlot/undo emit success snackbars unconditionally even when the write is a no-op (PRN dedup window drops logDose; undoDose finds no row or slotMillis<0 early-returns). UI says 'taken'/'Entry reverted - stock restored' while nothing changed.",
+    "severity": "medium",
+    "evidence": "CalendarViewModel.kt L145-152 (setSlot/undo emit Snack unconditionally); HistoryViewModel.kt L46-49; Repository.logDose/undoDose can silently return without writing",
+    "fix": "Have logDose/undoDose return a Boolean/enum of what happened and emit the snackbar only on an actual mutation (or word it as 'already logged')."
+  },
+  {
+    "issue": "CSV export/import round-trip corrupts the (medId,scheduledAt) key: export formats scheduledAt at minute precision (seconds truncated) and now exports PRN rows' mirrored scheduledAt (PRN scheduledAt==takenAt>0 passes the `scheduledAt > 0` branch). Re-import collapses same-minute logs via REPLACE and re-imported PRN rows re-enter as non-PRN-looking slot rows, which Adherence (filters !prn) then counts as scheduled taken.",
+    "severity": "medium",
+    "evidence": "SettingsViewModel.exportCsv L146-148 (minute fmt + PRN mirror), importCsv L85-93 (parse + insertLogReplace on unique (medId,scheduledAt)); Adherence.windowDays L54",
+    "fix": "Export a dedicated PRN flag column as source of truth (already present but ambiguous), or write scheduledAt as empty for prn=true rows and keep full ms/second precision for exact keys."
+  }
+]
