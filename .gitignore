@@ -1,0 +1,31 @@
+# Gradle
+.gradle/
+build/
+app/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local config (machine-specific, contains sdk.dir)
+local.properties
+
+# Signing
+*.jks
+*.keystore
+!debug.keystore
+
+# Build artifacts
+*.apk
+*.aab
+releases/
+
+# Logs / crash dumps
+*.log
+
+# OS
+.DS_Store

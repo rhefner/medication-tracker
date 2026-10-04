@@ -1,0 +1,282 @@
+package com.hefner.pillo.alarm
+
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.telephony.TelephonyManager
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.lifecycleScope
+import com.hefner.pillo.PilloApp
+import com.hefner.pillo.domain.DoseAction
+import com.hefner.pillo.domain.Medication
+import com.hefner.pillo.ui.theme.errorContainerDark
+import com.hefner.pillo.ui.theme.primaryDark
+import com.hefner.pillo.ui.util.MedIcons
+import com.hefner.pillo.ui.util.TimeFmt
+import kotlinx.coroutines.launch
+
+/**
+ * Full-screen ringing alarm: keeps playing until the user takes, skips or snoozes.
+ * Launches over the lock screen (showWhenLocked + turnScreenOn in the manifest).
+ */
+class AlarmActivity : ComponentActivity() {
+
+    private var player: MediaPlayer? = null
+    private var vibrator: Vibrator? = null
+
+    private var medId: Long = -1L
+    private var slotMillis: Long = 0L
+
+    private var med by mutableStateOf<Medication?>(null)
+    private var snoozeDefault by mutableStateOf(10)
+    private var autoSnoozeInCall by mutableStateOf(true)
+    private var clock24h by mutableStateOf(false)
+    private var alarmSoundUri by mutableStateOf("")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+        )
+        medId = intent.getLongExtra(AlarmReceiver.EXTRA_MED_ID, -1L)
+        slotMillis = intent.getLongExtra(AlarmReceiver.EXTRA_SLOT, System.currentTimeMillis())
+
+        lifecycleScope.launch {
+            val container = PilloApp.get()?.container ?: return@launch
+            med = container.repository.getMed(medId)
+            val snap = container.settings.snapshot
+            snoozeDefault = snap.snoozeDefaultMinutes
+            autoSnoozeInCall = snap.autoSnoozeInCall
+            clock24h = snap.clock24h
+            alarmSoundUri = snap.alarmSoundUri
+            if (autoSnoozeInCall && isInCall()) {
+                // Top Pillo complaint fixed: never block an ongoing phone call.
+                doSnooze(snoozeDefault)
+            }
+        }
+
+        setContent {
+            AlarmScreen(
+                med = med,
+                slotMillis = slotMillis,
+                clock24h = clock24h,
+                onTaken = { complete(DoseAction.TAKEN, snoozeMinutes = null) },
+                onSkip = { complete(DoseAction.SKIPPED, snoozeMinutes = null) },
+                onSnooze = { minutes -> complete(DoseAction.SNOOZED, snoozeMinutes = minutes) },
+            )
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        startRinging()
+    }
+
+    override fun onStop() {
+        stopRinging()
+        super.onStop()
+    }
+
+    private fun complete(action: DoseAction, snoozeMinutes: Int?) {
+        val container = PilloApp.get()?.container
+        stopRinging()
+        AlarmNotifier.cancel(this, medId)
+        if (container != null) {
+            val m = med
+            lifecycleScope.launch {
+                when {
+                    snoozeMinutes != null ->
+                        container.scheduler.scheduleSnooze(
+                            medId, slotMillis,
+                            System.currentTimeMillis() + snoozeMinutes * 60_000L,
+                        )
+                    m != null -> container.repository.logDose(m, slotMillis, action)
+                }
+                finish()
+            }
+        } else {
+            finish()
+        }
+    }
+
+    private fun doSnooze(minutes: Int) {
+        complete(DoseAction.SNOOZED, snoozeMinutes = minutes)
+    }
+
+    private fun startRinging() {
+        runCatching {
+            val custom = alarmSoundUri.takeIf { it.isNotBlank() }?.let { u ->
+                runCatching { Uri.parse(u) }.getOrNull()
+            }
+            val uri = custom
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            player = MediaPlayer().apply {
+                setDataSource(this@AlarmActivity, uri)
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
+                isLooping = true
+                prepare()
+                start()
+            }
+        }
+        runCatching {
+            vibrator = obtainVibrator()
+            val timings = longArrayOf(0, 600, 500)
+            val amplitudes = intArrayOf(0, 255, 0)
+            vibrator?.vibrate(VibrationEffect.createWaveform(timings, amplitudes, 0))
+        }
+    }
+
+    private fun obtainVibrator(): Vibrator? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (getSystemService(VibratorManager::class.java))?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(VIBRATOR_SERVICE) as? Vibrator
+        }
+
+    private fun stopRinging() {
+        runCatching { player?.stop(); player?.release() }
+        player = null
+        runCatching { vibrator?.cancel() }
+        vibrator = null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isInCall(): Boolean = runCatching {
+        val tm = getSystemService(TelephonyManager::class.java) ?: return false
+        tm.callState == TelephonyManager.CALL_STATE_OFFHOOK ||
+            tm.callState == TelephonyManager.CALL_STATE_RINGING
+    }.getOrDefault(false)
+}
+
+@Composable
+private fun AlarmScreen(
+    med: Medication?,
+    slotMillis: Long,
+    clock24h: Boolean,
+    onTaken: () -> Unit,
+    onSkip: () -> Unit,
+    onSnooze: (Int) -> Unit,
+) {
+    val time = TimeFmt.format(slotMillis, clock24h)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF1A0B0E)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(28.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(96.dp)
+                    .background(errorContainerDark, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    MedIcons.icon(med?.iconKey ?: "pill"),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(56.dp),
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+            Text("Time for your meds", color = Color(0xFFFFB4AB), fontSize = 16.sp)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                med?.name ?: "Medication",
+                color = Color.White,
+                fontSize = 34.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            if (med != null && (med.strength.isNotBlank() || med.amount.isNotBlank())) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    listOf(med.strength, med.amount).filter { it.isNotBlank() }.joinToString(" · "),
+                    color = Color(0xFFE6C0BE),
+                    fontSize = 18.sp,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(time, color = Color(0xFFE6C0BE), fontSize = 20.sp, fontWeight = FontWeight.Medium)
+
+            Spacer(Modifier.height(36.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(
+                    onClick = onSkip,
+                    modifier = Modifier.weight(1f).height(56.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFFB4AB)),
+                ) { Text("Skip") }
+                Button(
+                    onClick = onTaken,
+                    modifier = Modifier.weight(2f).height(56.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = primaryDark, contentColor = Color.White),
+                ) { Text("Taken", fontSize = 18.sp) }
+            }
+            Spacer(Modifier.height(20.dp))
+            Text("Snooze for…", color = Color(0xFFE6C0BE), fontSize = 14.sp)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SnoozeOptions.forEach { minutes ->
+                    FilterChip(
+                        selected = false,
+                        onClick = { onSnooze(minutes) },
+                        label = { Text("$minutes min") },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val SnoozeOptions = listOf(5, 10, 15, 30, 60)

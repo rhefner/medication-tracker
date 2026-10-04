@@ -1,0 +1,134 @@
+package com.hefner.pillo.ui.medit
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.hefner.pillo.PilloApp
+import com.hefner.pillo.data.MedicationEntity
+import com.hefner.pillo.data.SettingsStore
+import com.hefner.pillo.domain.ScheduleCodec
+import com.hefner.pillo.domain.ScheduleType
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+
+data class MedForm(
+    val id: Long = 0,
+    val name: String = "",
+    val strength: String = "",
+    val amount: String = "1",
+    val notes: String = "",
+    val colorIdx: Int = 0,
+    val iconKey: String = "pill",
+    val scheduleType: ScheduleType = ScheduleType.DAILY,
+    val times: List<LocalTime> = listOf(LocalTime.of(8, 0)),
+    val days: Set<DayOfWeek> = DayOfWeek.entries.toSet(),
+    val intervalDays: Int = 2,
+    val stockEnabled: Boolean = false,
+    val stockCount: Int = 0,
+    val refillThreshold: Int = 5,
+    val active: Boolean = true,
+    val loaded: Boolean = false,
+)
+
+class MedEditViewModel(app: Application, private val medId: Long) : AndroidViewModel(app) {
+
+    private val container = requireNotNull(PilloApp.get()).container
+
+    private val _form = MutableStateFlow(MedForm(id = medId, loaded = medId == 0L))
+    val form: StateFlow<MedForm> = _form.asStateFlow()
+
+    private val _saved = MutableStateFlow(false)
+    val saved: StateFlow<Boolean> = _saved.asStateFlow()
+
+    /** Live settings snapshot for the editor UI (clock format). */
+    val settingsFlow: StateFlow<SettingsStore.Snapshot> = container.settings.flow
+
+    init {
+        if (medId > 0) {
+            viewModelScope.launch {
+                val med = container.repository.getMed(medId) ?: run {
+                    _form.value = _form.value.copy(loaded = true)
+                    return@launch
+                }
+                val entity = container.repository.getEntity(medId)
+                val schedule = med.schedule
+                _form.value = MedForm(
+                    id = med.id,
+                    name = med.name,
+                    strength = med.strength,
+                    amount = med.amount,
+                    notes = med.notes,
+                    colorIdx = PilloColors.indexOf(med.colorArgb).coerceAtLeast(0),
+                    iconKey = med.iconKey,
+                    scheduleType = schedule.type,
+                    times = schedule.times.ifEmpty { listOf(LocalTime.of(8, 0)) },
+                    days = schedule.daysOfWeek.ifEmpty { DayOfWeek.entries.toSet() },
+                    intervalDays = if (schedule.intervalDays < 1) 2 else schedule.intervalDays,
+                    stockEnabled = med.stockTrackingEnabled,
+                    stockCount = med.stockCount,
+                    refillThreshold = med.refillThreshold,
+                    active = med.active,
+                    loaded = true,
+                )
+            }
+        }
+    }
+
+    fun update(transform: (MedForm) -> MedForm) {
+        _form.value = transform(_form.value)
+    }
+
+    fun save() {
+        val f = _form.value
+        if (f.name.isBlank()) return
+        viewModelScope.launch {
+            val type = f.scheduleType
+            val times = if (type == ScheduleType.PRN) emptyList() else f.times
+            val days = if (type == ScheduleType.WEEKLY) f.days else emptySet()
+            val anchor: LocalDate? = if (type == ScheduleType.INTERVAL) LocalDate.now() else null
+            val entity = MedicationEntity(
+                id = f.id,
+                name = f.name.trim(),
+                strength = f.strength.trim(),
+                amount = f.amount.trim().ifBlank { "1" },
+                notes = f.notes.trim(),
+                colorArgb = PilloColors[f.colorIdx],
+                iconKey = f.iconKey,
+                active = f.active,
+                scheduleType = type.name,
+                timesCsv = ScheduleCodec.encodeTimes(times),
+                daysBits = ScheduleCodec.encodeDays(days),
+                intervalDays = f.intervalDays.coerceAtLeast(1),
+                anchorEpochDay = ScheduleCodec.encodeAnchor(anchor),
+                stockTrackingEnabled = f.stockEnabled,
+                stockCount = f.stockCount.coerceAtLeast(0),
+                refillThreshold = f.refillThreshold.coerceAtLeast(0),
+            )
+            container.repository.saveMedication(entity)
+            _saved.value = true
+        }
+    }
+
+    fun delete(onDone: () -> Unit) {
+        if (_form.value.id <= 0) {
+            onDone(); return
+        }
+        viewModelScope.launch {
+            container.repository.deleteMedication(_form.value.id)
+            _saved.value = true
+            onDone()
+        }
+    }
+
+    companion object {
+        val PilloColors = listOf(
+            0xFF6750A4L, 0xFF386A20L, 0xFFB3261EL, 0xFF7D5260L,
+            0xFF006A60L, 0xFF0B57D0L, 0xFF7A5900L,
+        )
+    }
+}

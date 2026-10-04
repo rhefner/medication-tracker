@@ -1,0 +1,333 @@
+package com.hefner.pillo.ui.medit
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hefner.pillo.domain.ScheduleType
+import com.hefner.pillo.ui.util.MedIcons
+import com.hefner.pillo.ui.util.TimeFmt
+import java.time.DayOfWeek
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+
+private val timeFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MedEditScreen(medId: Long, onDone: () -> Unit) {
+    val vm: MedEditViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
+        factory = remember { MedEditViewModelFactory(medId) },
+    )
+    val form by vm.form.collectAsStateWithLifecycle()
+    val saved by vm.saved.collectAsStateWithLifecycle()
+    val settings by vm.settingsFlow.collectAsStateWithLifecycle()
+
+    LaunchedEffect(saved) { if (saved) onDone() }
+
+    var showTimePicker by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (medId == 0L) "New medication" else "Edit medication") },
+                navigationIcon = {
+                    TextButton(onClick = onDone) { Text("Cancel") }
+                },
+            )
+        },
+    ) { padding ->
+        if (!form.loaded) {
+            Column(Modifier.padding(padding)) {}
+            return@Scaffold
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedTextField(
+                value = form.name,
+                onValueChange = { v -> vm.update { it.copy(name = v) } },
+                label = { Text("Name *") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = form.strength,
+                    onValueChange = { v -> vm.update { it.copy(strength = v) } },
+                    label = { Text("Strength (e.g. 10 mg)") },
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = form.amount,
+                    onValueChange = { v -> vm.update { it.copy(amount = v) } },
+                    label = { Text("Dose amount") },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            OutlinedTextField(
+                value = form.notes,
+                onValueChange = { v -> vm.update { it.copy(notes = v) } },
+                label = { Text("Notes") },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 2,
+            )
+
+            Text("Color", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MedEditViewModel.PilloColors.forEachIndexed { idx, argb ->
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(Color(argb), CircleShape)
+                            .border(
+                                width = if (form.colorIdx == idx) 3.dp else 0.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                                shape = CircleShape,
+                            )
+                            .clickable { vm.update { it.copy(colorIdx = idx) } },
+                    )
+                }
+            }
+
+            Text("Icon", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MedIcons.ALL.take(5).forEach { entry ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .background(
+                                    if (form.iconKey == entry.key) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent,
+                                    CircleShape,
+                                )
+                                .clickable { vm.update { it.copy(iconKey = entry.key) } },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                entry.icon,
+                                contentDescription = entry.label,
+                                tint = if (form.iconKey == entry.key) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(entry.label, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MedIcons.ALL.drop(5).forEach { entry ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .background(
+                                    if (form.iconKey == entry.key) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent,
+                                    CircleShape,
+                                )
+                                .clickable { vm.update { it.copy(iconKey = entry.key) } },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                entry.icon,
+                                contentDescription = entry.label,
+                                tint = if (form.iconKey == entry.key) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(entry.label, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+
+            Text("Schedule", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScheduleType.entries.forEach { type ->
+                    FilterChip(
+                        selected = form.scheduleType == type,
+                        onClick = { vm.update { it.copy(scheduleType = type) } },
+                        label = { Text(type.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                    )
+                }
+            }
+
+            when (form.scheduleType) {
+                ScheduleType.PRN -> Text(
+                    "As-needed: no alarms; you log doses manually from Today.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                else -> {
+                    Text("Reminder times", style = MaterialTheme.typography.titleSmall)
+                    form.times.sorted().forEach { t ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(TimeFmt.format(t, settings.clock24h), fontWeight = FontWeight.Medium)
+                            TextButton(onClick = {
+                                vm.update { it.copy(times = it.times - t) }
+                            }) { Text("Remove") }
+                        }
+                    }
+                    TextButton(onClick = { showTimePicker = true }) { Text("+ Add time") }
+                    if (form.scheduleType == ScheduleType.WEEKLY) {
+                        Text("Days of week", style = MaterialTheme.typography.titleSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            DayOfWeek.entries.forEach { d ->
+                                FilterChip(
+                                    selected = d in form.days,
+                                    onClick = {
+                                        vm.update {
+                                            it.copy(
+                                                days = if (d in it.days) it.days - d else it.days + d,
+                                            )
+                                        }
+                                    },
+                                    label = { Text(d.name.take(3)) },
+                                )
+                            }
+                        }
+                    }
+                    if (form.scheduleType == ScheduleType.INTERVAL) {
+                        Text("Repeat every N days (starting today)", style = MaterialTheme.typography.titleSmall)
+                        OutlinedTextField(
+                            value = form.intervalDays.toString(),
+                            onValueChange = { v ->
+                                v.toIntOrNull()?.let { n -> vm.update { it.copy(intervalDays = n) } }
+                            },
+                            label = { Text("Days") },
+                            modifier = Modifier.width(140.dp),
+                        )
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Track pill stock", style = MaterialTheme.typography.titleSmall)
+                Switch(
+                    checked = form.stockEnabled,
+                    onCheckedChange = { v -> vm.update { it.copy(stockEnabled = v) } },
+                )
+            }
+            if (form.stockEnabled) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = form.stockCount.toString(),
+                        onValueChange = { v -> v.toIntOrNull()?.let { n -> vm.update { it.copy(stockCount = n) } } },
+                        label = { Text("Units left") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = form.refillThreshold.toString(),
+                        onValueChange = { v -> v.toIntOrNull()?.let { n -> vm.update { it.copy(refillThreshold = n) } } },
+                        label = { Text("Refill at") },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            if (medId > 0) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Active", style = MaterialTheme.typography.titleSmall)
+                    Switch(
+                        checked = form.active,
+                        onCheckedChange = { v -> vm.update { it.copy(active = v) } },
+                    )
+                }
+            }
+
+            Button(
+                onClick = { vm.save() },
+                enabled = form.name.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) { Text("Save") }
+
+            if (medId > 0) {
+                TextButton(
+                    onClick = { vm.delete(onDone) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    if (showTimePicker) {
+        val pickerState = rememberTimePickerState(is24Hour = settings.clock24h)
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val t = LocalTime.of(pickerState.hour, pickerState.minute)
+                    vm.update { it.copy(times = (it.times + t).distinct()) }
+                    showTimePicker = false
+                }) { Text("Add") }
+            },
+            dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Cancel") } },
+            text = { TimePicker(state = pickerState) },
+        )
+    }
+}
+
+class MedEditViewModelFactory(private val medId: Long) :
+    androidx.lifecycle.ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+        val app = com.hefner.pillo.PilloApp.get()!!
+        return MedEditViewModel(app, medId) as T
+    }
+}

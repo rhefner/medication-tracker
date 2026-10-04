@@ -1,0 +1,87 @@
+package com.hefner.pillo
+
+import com.hefner.pillo.domain.Adherence
+import com.hefner.pillo.domain.DayAdherence
+import com.hefner.pillo.domain.DoseAction
+import com.hefner.pillo.domain.DoseLog
+import com.hefner.pillo.domain.Medication
+import com.hefner.pillo.domain.Schedule
+import com.hefner.pillo.domain.ScheduleType
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+
+class AdherenceTest {
+
+    private val zone = ZoneId.of("UTC")
+
+    @Test
+    fun `streak counts consecutive complete days`() {
+        val days = listOf(
+            DayAdherence(LocalDate.parse("2026-01-05"), 2, 2),
+            DayAdherence(LocalDate.parse("2026-01-04"), 2, 2),
+            DayAdherence(LocalDate.parse("2026-01-03"), 2, 1),
+        )
+        assertEquals(2, Adherence.currentStreak(days))
+    }
+
+    @Test
+    fun `today partially done does not break the streak`() {
+        val days = listOf(
+            DayAdherence(LocalDate.parse("2026-01-05"), 3, 1),
+            DayAdherence(LocalDate.parse("2026-01-04"), 2, 2),
+        )
+        assertEquals(1, Adherence.currentStreak(days))
+    }
+
+    @Test
+    fun `rest days are skipped not breaks`() {
+        val days = listOf(
+            DayAdherence(LocalDate.parse("2026-01-05"), 0, 0),
+            DayAdherence(LocalDate.parse("2026-01-04"), 2, 2),
+            DayAdherence(LocalDate.parse("2026-01-03"), 2, 2),
+        )
+        assertEquals(2, Adherence.currentStreak(days))
+    }
+
+    @Test
+    fun `percent rounds taken over scheduled`() {
+        val days = listOf(
+            DayAdherence(LocalDate.parse("2026-01-05"), 4, 3),
+            DayAdherence(LocalDate.parse("2026-01-04"), 4, 4),
+        )
+        assertEquals(87, Adherence.percent(days))
+        assertEquals(100, Adherence.percent(emptyList()))
+    }
+
+    @Test
+    fun `windowDays counts scheduled occurrences and taken logs`() {
+        val med = Medication(
+            id = 1,
+            name = "Test",
+            strength = "10 mg",
+            amount = "1",
+            notes = "",
+            colorArgb = 0L,
+            active = true,
+            schedule = Schedule(ScheduleType.DAILY, times = listOf(LocalTime.of(8, 0), LocalTime.of(20, 0))),
+            stockTrackingEnabled = false,
+            stockCount = 0,
+            refillThreshold = 0,
+        )
+        val today = LocalDate.parse("2026-01-05")
+        val slot = today.atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
+        val logs = listOf(
+            DoseLog(id = 1, medId = 1, medName = "Test", scheduledAt = slot, actionAt = slot + 60_000, action = DoseAction.TAKEN, prn = false),
+            DoseLog(id = 2, medId = 1, medName = "Test", scheduledAt = -1, actionAt = slot + 120_000, action = DoseAction.TAKEN, prn = true),
+        )
+        val window = Adherence.windowDays(listOf(med), logs, today, zone, window = 2)
+        assertEquals(2, window.size)
+        assertEquals(2, window[0].scheduled)
+        assertEquals(1, window[0].taken)
+        assertEquals(2, window[1].scheduled)
+        assertEquals(0, window[1].taken)
+    }
+}

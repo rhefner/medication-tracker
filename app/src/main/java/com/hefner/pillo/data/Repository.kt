@@ -1,0 +1,109 @@
+package com.hefner.pillo.data
+
+import android.content.Context
+import com.hefner.pillo.alarm.AlarmNotifier
+import com.hefner.pillo.alarm.AlarmScheduler
+import com.hefner.pillo.domain.DoseAction
+import com.hefner.pillo.domain.DoseLog
+import com.hefner.pillo.domain.Medication
+import com.hefner.pillo.domain.StockLogic
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.time.ZonedDateTime
+
+class Repository(
+    private val dao: PilloDao,
+    private val context: Context,
+    private val scheduler: AlarmScheduler,
+    @Suppress("unused") private val scope: CoroutineScope,
+    private val settings: SettingsStore,
+) {
+    fun observeActiveMeds(): Flow<List<Medication>> =
+        dao.observeActiveMeds().map { list -> list.map { it.toDomain() } }
+
+    fun observeAllMeds(): Flow<List<Medication>> =
+        dao.observeAllMeds().map { list -> list.map { it.toDomain() } }
+
+    fun observeLogsSince(sinceMillis: Long): Flow<List<DoseLog>> =
+        dao.observeLogsSince(sinceMillis).map { list -> list.map { it.toDomain() } }
+
+    suspend fun getMed(id: Long): Medication? = dao.getMed(id)?.toDomain()
+
+    suspend fun getEntity(id: Long): MedicationEntity? = dao.getMed(id)
+
+    suspend fun findLog(medId: Long, slotMillis: Long): DoseLogEntity? = dao.findLog(medId, slotMillis)
+
+    /** Reverts a scheduled dose action (undo). PRN logs (slot -1) are not undoable. */
+    suspend fun undoDose(medId: Long, slotMillis: Long) {
+        if (slotMillis < 0) return
+        dao.deleteLogFor(medId, slotMillis)
+    }
+
+    /** Inserts or updates a medication and (re)schedules its next alarm. */
+    suspend fun saveMedication(entity: MedicationEntity) {
+        val id = dao.upsertMed(entity)
+        val saved = entity.copy(id = id)
+        if (saved.active) scheduler.scheduleNext(id, saved.toSchedule(), ZonedDateTime.now())
+        else scheduler.scheduleNext(id, saved.toSchedule(), ZonedDateTime.now())
+    }
+
+    suspend fun deleteMedication(id: Long) {
+        dao.deleteMed(id)
+    }
+
+    suspend fun setStock(id: Long, stock: Int) = dao.updateStock(id, stock)
+
+    /**
+     * Records a dose action. For scheduled slots [slotMillis] is the slot's epoch millis;
+     * for PRN self-logs it is ignored and the log is written with scheduledAt = -1.
+     * Taking a scheduled (or PRN) dose decrements stock when tracking is enabled.
+     */
+    suspend fun logDose(
+        med: Medication,
+        slotMillis: Long,
+        action: DoseAction,
+        prn: Boolean = false,
+        actionAtMillis: Long = System.currentTimeMillis(),
+    ) {
+        dao.insertLog(
+            DoseLogEntity(
+                medId = med.id,
+                medName = med.name,
+                scheduledAt = if (prn) -1L else slotMillis,
+                actionAt = actionAtMillis,
+                action = action.name,
+                prn = prn,
+            ),
+        )
+        if (action == DoseAction.TAKEN && med.stockTrackingEnabled) {
+            val newStock = StockLogic.decrementOnTaken(true, med.amount, med.stockCount)
+            dao.updateStock(med.id, newStock)
+        }
+        if (!prn) scheduler.scheduleNext(med.id, med.schedule, ZonedDateTime.now())
+    }
+
+    /**
+     * Rearms every active medication. If the most recent occurrence is >= 25 min in the
+     * past and was never logged, the alarm is fired immediately (device was off/asleep).
+     */
+    suspend fun rescheduleAllAndFireMissed(now: ZonedDateTime) {
+        val nowMillis = now.toInstant().toEpochMilli()
+        for (entity in dao.getAllMeds()) {
+            if (!entity.active) continue
+            val med = entity.toDomain()
+            if (!med.schedule.isActive()) continue
+            val prev = med.schedule.previousOccurrence(now)
+            if (prev != null) {
+                val slot = prev.toInstant().toEpochMilli()
+                val overdue = nowMillis - slot > 25 * 60_000L
+                if (overdue && dao.findLog(entity.id, slot) == null) {
+                    AlarmNotifier.show(context, entity, slot, snoozed = false)
+                    scheduler.scheduleNext(entity.id, med.schedule, prev)
+                    continue
+                }
+            }
+            scheduler.scheduleNext(entity.id, med.schedule, now)
+        }
+    }
+}

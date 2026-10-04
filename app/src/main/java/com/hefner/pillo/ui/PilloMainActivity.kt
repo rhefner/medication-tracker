@@ -1,0 +1,160 @@
+package com.hefner.pillo.ui
+
+import android.Manifest
+import android.app.AlarmManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ListAlt
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.hefner.pillo.PilloApp
+import com.hefner.pillo.data.SettingsStore
+import com.hefner.pillo.ui.calendar.CalendarScreen
+import com.hefner.pillo.ui.history.HistoryScreen
+import com.hefner.pillo.ui.home.HomeScreen
+import com.hefner.pillo.ui.medit.MedEditScreen
+import com.hefner.pillo.ui.settings.SettingsScreen
+import com.hefner.pillo.ui.theme.PilloTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+
+class PilloMainActivity : ComponentActivity() {
+
+    private var permsGranted by mutableStateOf(true)
+    private var needNotif by mutableStateOf(false)
+    private var needExact by mutableStateOf(false)
+
+    private val notifPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { refreshPerms() }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        refreshPerms()
+        setContent {
+            val settings = PilloApp.get()?.container?.settings
+            val snapshot by (settings?.flow ?: remember {
+                MutableStateFlow(SettingsStore.Snapshot())
+            }).collectAsStateWithLifecycle()
+            PilloTheme(themeMode = snapshot.themeMode) {
+                val nav = rememberNavController()
+                PilloScaffold(nav)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshPerms()
+    }
+
+    private fun refreshPerms() {
+        needNotif = Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        val am = getSystemService(AlarmManager::class.java)
+        needExact = Build.VERSION.SDK_INT >= 31 && am?.canScheduleExactAlarms() != true
+        permsGranted = !needNotif && !needExact
+    }
+
+    @Composable
+    private fun PilloScaffold(nav: NavHostController) {
+        val backStack by nav.currentBackStackEntryAsState()
+        val route = backStack?.destination?.route ?: "home"
+        val showBar = route != "edit"
+        Scaffold(
+            bottomBar = {
+                if (showBar) {
+                    NavigationBar {
+                        NavigationBarItem(
+                            selected = route == "home",
+                            onClick = { nav.navigate("home") { launchSingleTop = true; popUpTo("home") { inclusive = true } } },
+                            icon = { Icon(Icons.Filled.Home, contentDescription = "Today") },
+                            label = { Text("Today") },
+                        )
+                        NavigationBarItem(
+                            selected = route == "calendar",
+                            onClick = { nav.navigate("calendar") { launchSingleTop = true } },
+                            icon = { Icon(Icons.Outlined.CalendarMonth, contentDescription = "Calendar") },
+                            label = { Text("Calendar") },
+                        )
+                        NavigationBarItem(
+                            selected = route == "history",
+                            onClick = { nav.navigate("history") { launchSingleTop = true } },
+                            icon = { Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = "History") },
+                            label = { Text("History") },
+                        )
+                        NavigationBarItem(
+                            selected = route == "settings",
+                            onClick = { nav.navigate("settings") { launchSingleTop = true } },
+                            icon = { Icon(Icons.Filled.Settings, contentDescription = "Settings") },
+                            label = { Text("Settings") },
+                        )
+                    }
+                }
+            },
+        ) { padding ->
+            NavHost(nav, startDestination = "home", modifier = Modifier.padding(padding)) {
+                composable("home") {
+                    HomeScreen(
+                        onAddMed = { nav.navigate("edit?medId=0") },
+                        onEditMed = { id -> nav.navigate("edit?medId=$id") },
+                        showOnboarding = !permsGranted,
+                        needNotif = needNotif,
+                        needExact = needExact,
+                        onRequestNotif = {
+                            if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        },
+                        onOpenExactAlarmSettings = {
+                            runCatching {
+                                startActivity(
+                                    Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                                        .setData(android.net.Uri.parse("package:$packageName")),
+                                )
+                            }
+                        },
+                    )
+                }
+                composable(
+                    route = "edit?medId={medId}",
+                    arguments = listOf(navArgument("medId") { defaultValue = "0" }),
+                ) { entry ->
+                    val medId = entry.arguments?.getString("medId")?.toLongOrNull() ?: 0L
+                    MedEditScreen(medId = medId, onDone = { nav.popBackStack() })
+                }
+                composable("calendar") { CalendarScreen() }
+                composable("history") { HistoryScreen() }
+                composable("settings") { SettingsScreen() }
+            }
+        }
+    }
+}

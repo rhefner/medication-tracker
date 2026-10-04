@@ -1,0 +1,169 @@
+package com.hefner.pillo.ui.home
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.hefner.pillo.PilloApp
+import com.hefner.pillo.domain.Adherence
+import com.hefner.pillo.domain.DayAdherence
+import com.hefner.pillo.domain.DoseAction
+import com.hefner.pillo.domain.Medication
+import com.hefner.pillo.domain.StockLogic
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+enum class DoseUiStatus { UPCOMING, DUE, TAKEN, LATE, SKIPPED }
+
+data class DoseItem(
+    val med: Medication,
+    val slotMillis: Long,
+    val status: DoseUiStatus,
+)
+
+data class DoseGroup(val label: String, val items: List<DoseItem>)
+
+data class HomeState(
+    val loading: Boolean = true,
+    val groups: List<DoseGroup> = emptyList(),
+    val nextLabel: String? = null,
+    val refillMeds: List<Medication> = emptyList(),
+    val prnMeds: List<Medication> = emptyList(),
+    val streak: Int = 0,
+    val percent: Int = 100,
+    val clock24h: Boolean = false,
+    /** True when there are future slots today (list is not "empty", just later). */
+    val hasUpcomingToday: Boolean = false,
+)
+
+class HomeViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val container = requireNotNull(PilloApp.get()).container
+
+    private val tick = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    init {
+        viewModelScope.launch {
+            while (true) {
+                delay(30_000)
+                tick.value += 1
+            }
+        }
+    }
+
+    val state: StateFlow<HomeState> =
+        combine(
+            container.repository.observeActiveMeds(),
+            container.repository.observeLogsSince(System.currentTimeMillis() - 31L * 24 * 3600_000),
+            container.settings.flow,
+            tick,
+        ) { meds, logs, settings, _ ->
+            build(meds, logs, settings.clock24h)
+        }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())
+
+    private fun build(
+        meds: List<Medication>,
+        logs: List<com.hefner.pillo.domain.DoseLog>,
+        clock24h: Boolean,
+    ): HomeState {
+        val zone = ZoneId.systemDefault()
+        val now = ZonedDateTime.now(zone)
+        val today = now.toLocalDate()
+        val nowMillis = now.toInstant().toEpochMilli()
+
+        val items = mutableListOf<DoseItem>()
+        var hasUpcomingToday = false
+        for (med in meds) {
+            if (!med.active) continue
+            if (med.schedule.type == com.hefner.pillo.domain.ScheduleType.PRN) continue
+            for (slot in med.schedule.occurrencesOn(today)) {
+                val slotMillis = slot.atZone(zone).toInstant().toEpochMilli()
+                val log = logs.firstOrNull { it.medId == med.id && it.scheduledAt == slotMillis }
+                if (slotMillis > nowMillis) {
+                    hasUpcomingToday = true
+                    items += DoseItem(med, slotMillis, statusFor(slotMillis, log, now))
+                } else if (log != null || nowMillis - slotMillis < 60 * 60_000L) {
+                    // Show acted-on slots and anything due within the last hour.
+                    items += DoseItem(med, slotMillis, statusFor(slotMillis, log, now))
+                }
+            }
+        }
+        items.sortBy { it.slotMillis }
+
+        val groups = items
+            .groupBy { bucketOf(Instant.ofEpochMilli(it.slotMillis).atZone(zone).toLocalTime()) }
+            .map { (bucket, list) -> DoseGroup(bucket, list) }
+            .sortedBy { g -> g.items.minOf { it.slotMillis } }
+
+        val next = meds.asSequence()
+            .map { it.schedule.nextOccurrenceAfter(now) }
+            .filterNotNull()
+            .minOrNull()
+        val nextLabel = next?.let {
+            val mins = Duration.between(now, it).toMinutes()
+            val when0 = if (mins < 1) "now" else if (mins < 60) "in ${mins}m" else "in ${mins / 60}h ${mins % 60}m"
+            val medName = meds.firstOrNull { m ->
+                m.schedule.occurrencesOn(it.toLocalDate()).contains(it.toLocalDateTime())
+            }?.name
+            if (medName != null) "$medName $when0" else when0
+        }
+
+        val days: List<DayAdherence> = Adherence.windowDays(meds, logs, today, zone)
+        return HomeState(
+            loading = false,
+            groups = groups,
+            nextLabel = nextLabel,
+            refillMeds = meds.filter { StockLogic.needsRefill(it.stockTrackingEnabled, it.stockCount, it.refillThreshold) },
+            prnMeds = meds.filter { it.schedule.type == com.hefner.pillo.domain.ScheduleType.PRN },
+            streak = Adherence.currentStreak(days),
+            percent = Adherence.percent(days),
+            clock24h = clock24h,
+            hasUpcomingToday = hasUpcomingToday,
+        )
+    }
+
+    private fun statusFor(slotMillis: Long, log: com.hefner.pillo.domain.DoseLog?, now: ZonedDateTime): DoseUiStatus {
+        if (log != null) {
+            return when (log.action) {
+                DoseAction.SKIPPED -> DoseUiStatus.SKIPPED
+                DoseAction.TAKEN ->
+                    if (log.actionAt > slotMillis + 60 * 60_000L) DoseUiStatus.LATE else DoseUiStatus.TAKEN
+                DoseAction.SNOOZED -> DoseUiStatus.DUE
+            }
+        }
+        return if (slotMillis <= now.toInstant().toEpochMilli()) DoseUiStatus.DUE else DoseUiStatus.UPCOMING
+    }
+
+    private fun bucketOf(time: LocalTime): String = when {
+        time in LocalTime.of(5, 0)..LocalTime.of(11, 59) -> "Morning"
+        time in LocalTime.of(12, 0)..LocalTime.of(16, 59) -> "Afternoon"
+        time in LocalTime.of(17, 0)..LocalTime.of(20, 59) -> "Evening"
+        else -> "Night"
+    }
+
+    fun take(med: Medication, slotMillis: Long) {
+        viewModelScope.launch { container.repository.logDose(med, slotMillis, DoseAction.TAKEN) }
+    }
+
+    fun skip(med: Medication, slotMillis: Long) {
+        viewModelScope.launch { container.repository.logDose(med, slotMillis, DoseAction.SKIPPED) }
+    }
+
+    fun undo(medId: Long, slotMillis: Long) {
+        viewModelScope.launch { container.repository.undoDose(medId, slotMillis) }
+    }
+
+    fun takePrn(med: Medication) {
+        viewModelScope.launch { container.repository.logDose(med, -1L, DoseAction.TAKEN, prn = true) }
+    }
+}
