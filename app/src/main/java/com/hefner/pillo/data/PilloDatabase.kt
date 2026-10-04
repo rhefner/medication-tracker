@@ -6,9 +6,12 @@ import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
+import androidx.room.Index
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.hefner.pillo.domain.DoseAction
 import com.hefner.pillo.domain.DoseLog
 import com.hefner.pillo.domain.Medication
@@ -58,7 +61,12 @@ data class MedicationEntity(
     )
 }
 
-@Entity(tableName = "dose_logs")
+@Entity(
+    tableName = "dose_logs",
+    // DB-level dedup backstop: (medId, scheduledAt) is unique (PRN rows share
+    // scheduledAt = -1, so a med keeps exactly one PRN row).
+    indices = [Index(value = ["medId", "scheduledAt"], unique = true)],
+)
 data class DoseLogEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val medId: Long,
@@ -116,7 +124,7 @@ interface PilloDao {
     @Query("DELETE FROM dose_logs WHERE medId = :medId AND scheduledAt = :slot")
     suspend fun deleteLogFor(medId: Long, slot: Long)
 
-    @Insert
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLog(log: DoseLogEntity): Long
 
     @Query("SELECT * FROM dose_logs ORDER BY actionAt ASC")
@@ -125,13 +133,31 @@ interface PilloDao {
 
 @Database(
     entities = [MedicationEntity::class, DoseLogEntity::class],
-    version = 1,
-    exportSchema = false,
+    version = 2,
+    exportSchema = true,
 )
 abstract class PilloDatabase : RoomDatabase() {
     abstract fun dao(): PilloDao
 
     companion object {
+        /**
+         * v1 -> v2: unique (medId, scheduledAt) index on dose_logs. Legacy duplicates
+         * (including repeated PRN rows at scheduledAt = -1) are collapsed to the newest
+         * row per key first, so the index creation can never fail on existing data.
+         */
+        internal val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "DELETE FROM dose_logs WHERE id NOT IN (" +
+                        "SELECT MAX(id) FROM dose_logs GROUP BY medId, scheduledAt)",
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS " +
+                        "index_dose_logs_medId_scheduledAt ON dose_logs(medId, scheduledAt)",
+                )
+            }
+        }
+
         @Volatile private var instance: PilloDatabase? = null
 
         fun build(context: android.content.Context): PilloDatabase =
@@ -140,7 +166,7 @@ abstract class PilloDatabase : RoomDatabase() {
                     context.applicationContext,
                     PilloDatabase::class.java,
                     "pillo.db",
-                ).fallbackToDestructiveMigration().build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
             }
     }
 }

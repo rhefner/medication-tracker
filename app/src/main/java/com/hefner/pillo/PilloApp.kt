@@ -34,7 +34,7 @@ class AppContainer(context: Context) {
 
     val scheduler: AlarmScheduler = AlarmScheduler(context)
 
-    val repository: Repository = Repository(db.dao(), context, scheduler, scope, settings)
+    val repository: Repository = Repository(db, context, scheduler, scope, settings)
 
     /**
      * Sequential, not concurrent: the catch-up pass must NOT start until

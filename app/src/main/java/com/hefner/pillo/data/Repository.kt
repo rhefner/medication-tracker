@@ -1,6 +1,7 @@
 package com.hefner.pillo.data
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.hefner.pillo.alarm.AlarmNotifier
 import com.hefner.pillo.alarm.AlarmScheduler
 import com.hefner.pillo.domain.DoseAction
@@ -15,12 +16,15 @@ import java.time.ZonedDateTime
 import kotlin.math.ceil
 
 class Repository(
-    private val dao: PilloDao,
-    private val context: Context,
+    private val db: PilloDatabase,
+    context: Context,
     private val scheduler: AlarmScheduler,
     @Suppress("unused") private val scope: CoroutineScope,
     private val settings: SettingsStore,
 ) {
+    private val context: Context = context.applicationContext
+    private val dao: PilloDao = db.dao()
+
     fun observeActiveMeds(): Flow<List<Medication>> =
         dao.observeActiveMeds().map { list -> list.map { it.toDomain() } }
 
@@ -47,13 +51,15 @@ class Repository(
      */
     suspend fun undoDose(medId: Long, slotMillis: Long) {
         if (slotMillis < 0) return
-        val log = dao.findLog(medId, slotMillis) ?: return
-        dao.deleteLogFor(medId, slotMillis)
-        if (log.action == DoseAction.TAKEN.name) {
-            val med = dao.getMed(medId)
-            if (med != null && med.stockTrackingEnabled) {
-                val restore = ceil(StockLogic.parseDoseUnits(med.amount)).toInt().coerceAtLeast(1)
-                dao.updateStock(medId, med.stockCount + restore)
+        db.withTransaction {
+            val log = dao.findLog(medId, slotMillis) ?: return@withTransaction
+            dao.deleteLogFor(medId, slotMillis)
+            if (log.action == DoseAction.TAKEN.name) {
+                val med = dao.getMed(medId)
+                if (med != null && med.stockTrackingEnabled) {
+                    val restore = ceil(StockLogic.parseDoseUnits(med.amount)).toInt().coerceAtLeast(1)
+                    dao.updateStock(medId, med.stockCount + restore)
+                }
             }
         }
     }
@@ -64,24 +70,29 @@ class Repository(
      * so a stale alarm can never fire-and-no-op after the schedule went away.
      */
     suspend fun saveMedication(entity: MedicationEntity) {
-        val id = dao.upsertMed(entity)
-        val saved = entity.copy(id = id)
+        val saved = db.withTransaction {
+            val id = dao.upsertMed(entity)
+            entity.copy(id = id)
+        }
         if (saved.active && saved.toSchedule().isActive()) {
-            scheduler.scheduleNext(id, saved.toSchedule(), ZonedDateTime.now())
+            scheduler.scheduleNext(saved.id, saved.toSchedule(), ZonedDateTime.now())
         } else {
-            scheduler.cancel(id, saved.toSchedule())
-            AlarmNotifier.cancel(context, id)
+            scheduler.cancel(saved.id, saved.toSchedule())
+            AlarmNotifier.cancel(context, saved.id)
         }
     }
 
     /** Deletes the row and tears down its armed alarms + pinned notification. */
     suspend fun deleteMedication(id: Long) {
-        val entity = dao.getMed(id)
-        if (entity != null) {
-            scheduler.cancel(id, entity.toSchedule())
+        val schedule = db.withTransaction {
+            val entity = dao.getMed(id) ?: return@withTransaction null
+            dao.deleteMed(id)
+            entity.toSchedule()
+        }
+        if (schedule != null) {
+            scheduler.cancel(id, schedule)
             AlarmNotifier.cancel(context, id)
         }
-        dao.deleteMed(id)
     }
 
     suspend fun setStock(id: Long, stock: Int) = dao.updateStock(id, stock)
@@ -99,36 +110,50 @@ class Repository(
         actionAtMillis: Long = System.currentTimeMillis(),
     ) {
         // Dedup guard: a slot that already has a log (e.g. alarm re-fire after the
-        // user already acted in-app) must never produce a second log row.
-        if (!prn && slotMillis >= 0 && dao.findLog(med.id, slotMillis) != null) return
-        // PRN double-tap guard: a second PRN log for the same med inside the dedup
-        // window (e.g. an accidental double-tap, or screen-off re-tap) is dropped so
-        // stock and adherence are not drained twice for one dose.
-        if (prn) {
-            val last = dao.lastPrnLog(med.id)?.actionAt
-            if (PrnDedup.isDuplicate(last, actionAtMillis, PrnDedup.WINDOW_MILLIS)) return
-        }
-        dao.insertLog(
-            DoseLogEntity(
-                medId = med.id,
-                medName = med.name,
-                scheduledAt = if (prn) -1L else slotMillis,
-                actionAt = actionAtMillis,
-                action = action.name,
-                prn = prn,
-            ),
-        )
-        if (action == DoseAction.TAKEN && med.stockTrackingEnabled) {
-            // Read the stock fresh (the domain `med` snapshot can be stale) so the
-            // refill notification fires exactly once, on the crossing event only.
-            val entity = dao.getMed(med.id)
-            val oldStock = entity?.stockCount ?: med.stockCount
-            val newStock = StockLogic.decrementOnTaken(true, med.amount, oldStock)
-            dao.updateStock(med.id, newStock)
-            if (oldStock > med.refillThreshold && newStock <= med.refillThreshold) {
-                AlarmNotifier.showRefill(context, med.name, newStock)
+        // user already acted in-app) must never produce a second log row. The whole
+        // read -> insert -> stock-decrement sequence runs in ONE DB transaction, so
+        // two concurrent writers (alarm re-fire + in-app tap) can never both observe
+        // "no log yet" and double-decrement the stock.
+        val refill = db.withTransaction {
+            if (!prn && slotMillis >= 0 && dao.findLog(med.id, slotMillis) != null) {
+                return@withTransaction null
+            }
+            // PRN double-tap guard: a second PRN log for the same med inside the dedup
+            // window (e.g. an accidental double-tap, or screen-off re-tap) is dropped so
+            // stock and adherence are not drained twice for one dose.
+            if (prn) {
+                val last = dao.lastPrnLog(med.id)?.actionAt
+                if (PrnDedup.isDuplicate(last, actionAtMillis, PrnDedup.WINDOW_MILLIS)) {
+                    return@withTransaction null
+                }
+            }
+            dao.insertLog(
+                DoseLogEntity(
+                    medId = med.id,
+                    medName = med.name,
+                    scheduledAt = if (prn) -1L else slotMillis,
+                    actionAt = actionAtMillis,
+                    action = action.name,
+                    prn = prn,
+                ),
+            )
+            if (action == DoseAction.TAKEN && med.stockTrackingEnabled) {
+                // Read the stock fresh (the domain `med` snapshot can be stale) so the
+                // refill notification fires exactly once, on the crossing event only.
+                val entity = dao.getMed(med.id)
+                val oldStock = entity?.stockCount ?: med.stockCount
+                val newStock = StockLogic.decrementOnTaken(true, med.amount, oldStock)
+                dao.updateStock(med.id, newStock)
+                if (oldStock > med.refillThreshold && newStock <= med.refillThreshold) {
+                    newStock
+                } else {
+                    null
+                }
+            } else {
+                null
             }
         }
+        if (refill != null) AlarmNotifier.showRefill(context, med.name, refill)
         if (!prn) scheduler.scheduleNext(med.id, med.schedule, ZonedDateTime.now())
     }
 
