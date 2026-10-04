@@ -13,8 +13,10 @@ object PrnDedup {
 
     /**
      * True when a PRN log for the same med was already recorded at [lastActionAtMillis]
-     * within [windowMillis] of [actionAtMillis] (clock skew / negative deltas are
-     * tolerated by comparing the absolute gap).
+     * within [windowMillis] BEFORE [actionAtMillis]. The window is a SIGNED delta
+     * (0 <= actionAt - last <= window): a future-dated previous log (device clock was
+     * rolled back) must NOT block a legitimate new dose, so negative deltas are not
+     * treated as duplicates.
      */
     fun isDuplicate(
         lastActionAtMillis: Long?,
@@ -22,6 +24,7 @@ object PrnDedup {
         windowMillis: Long = WINDOW_MILLIS,
     ): Boolean {
         val last = lastActionAtMillis ?: return false
-        return kotlin.math.abs(actionAtMillis - last) <= windowMillis
+        val delta = actionAtMillis - last
+        return delta in 0..windowMillis
     }
 }

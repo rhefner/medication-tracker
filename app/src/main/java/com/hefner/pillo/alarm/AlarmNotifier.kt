@@ -18,15 +18,23 @@ object AlarmNotifier {
 
     /**
      * Base id for the alarm channel. The channel's sound is immutable after creation,
-     * so the *effective* channel id is versioned per sound uri (pillo_alarms_v2,
-     * pillo_alarms_v2_<hash>); older channels are deleted when the sound changes.
+     * so *custom* sounds get their own per-sound channel (pillo_alarms_custom_<sha256
+     * prefix of the uri>). SHA-256 (not String.hashCode) so distinct sounds cannot
+     * collide onto one channel and inherit the first sound forever; the base default
+     * channel is never deleted.
      */
     const val CHANNEL_ID = "pillo_alarms_v2"
 
     /** Separate, quieter channel for low-stock refill reminders (no alarm sound). */
     const val REFILL_CHANNEL_ID = "pillo_refills"
 
-    private const val CHANNEL_PREFIX = "pillo_alarms"
+    private const val CUSTOM_CHANNEL_PREFIX = "pillo_alarms_custom_"
+
+    private fun sha256Prefix(s: String): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(s.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+            .take(16)
 
     private val alarmAudioAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ALARM)
@@ -37,19 +45,23 @@ object AlarmNotifier {
 
     /**
      * Channel id for a given sound uri: the base v2 channel for the system default,
-     * or a per-sound variant so a user-changed custom sound actually takes effect
-     * (setSound on an existing channel is ignored by the framework).
+     * or a per-sound variant keyed on a SHA-256 prefix of the uri, so a user-changed
+     * custom sound takes effect (channel sound is immutable) and distinct sounds can
+     * never collide onto one shared channel.
      */
     fun channelIdFor(soundUri: String?): String =
         if (soundUri.isNullOrBlank()) CHANNEL_ID
-        else "$CHANNEL_PREFIX" + "_v2_" + soundUri.hashCode().toString(16)
+        else CUSTOM_CHANNEL_PREFIX + sha256Prefix(soundUri)
 
     private fun ensureChannel(context: Context, soundUri: String?) {
         val mgr = context.getSystemService(NotificationManager::class.java) ?: return
         val id = channelIdFor(soundUri)
-        // Drop alarm channels bound to a different sound so the new sound plays.
+        // Drop ONLY obsolete custom-sound channels so the new sound plays. The base
+        // pillo_alarms_v2 channel is never deleted — deleting it while a custom URI
+        // is set used to leave the app with only a broken-sound channel, unrecoverable
+        // even by reboot.
         mgr.notificationChannels
-            ?.filter { it.id.startsWith(CHANNEL_PREFIX) && it.id != id }
+            ?.filter { it.id.startsWith(CUSTOM_CHANNEL_PREFIX) && it.id != id }
             ?.forEach { runCatching { mgr.deleteNotificationChannel(it.id) } }
         if (mgr.notificationChannels?.any { it.id == id } == true) return
         val custom = soundUri?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
@@ -128,8 +140,9 @@ object AlarmNotifier {
             .setContentIntent(pi)
             .setFullScreenIntent(pi, true)
         if (sound != null) {
-            // Channel (versioned per sound uri) carries the USAGE_ALARM attributes;
-            // the per-notification sound is honored on O+ alongside the channel.
+            // NOTE: on API 26+ the CHANNEL owns the sound; this per-notification
+            // setSound is effectively ignored. The (per-sound) channel id above is
+            // what actually carries the custom sound — kept only as a legacy hint.
             @Suppress("DEPRECATION")
             builder.setSound(sound, AudioAttributes.USAGE_ALARM)
         }

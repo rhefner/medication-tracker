@@ -27,9 +27,22 @@ class PrnDedupTest {
     }
 
     @Test
-    fun `clock skew in either direction inside the window dedups`() {
-        // A tap logged with a slightly BEHIND device clock still dedups.
-        assertTrue(PrnDedup.isDuplicate(t0, t0 - 30_000L))
+    fun `identical timestamp is a duplicate`() {
+        assertTrue(PrnDedup.isDuplicate(t0, t0))
+    }
+
+    @Test
+    fun `future-dated previous log never blocks a new dose`() {
+        // The window is a SIGNED delta: the previous log's clock was ahead (device
+        // clock rolled back), so a legitimate new dose inside the raw gap still logs.
+        assertFalse(PrnDedup.isDuplicate(t0, t0 - 30_000L))
         assertFalse(PrnDedup.isDuplicate(t0, t0 - 5 * 60_000L))
+        assertFalse(PrnDedup.isDuplicate(t0, t0 - PrnDedup.WINDOW_MILLIS))
+    }
+
+    @Test
+    fun `custom window width is honoured`() {
+        assertTrue(PrnDedup.isDuplicate(t0, t0 + 5 * 60_000L, windowMillis = 6 * 60_000L))
+        assertFalse(PrnDedup.isDuplicate(t0, t0 + 7 * 60_000L, windowMillis = 6 * 60_000L))
     }
 }

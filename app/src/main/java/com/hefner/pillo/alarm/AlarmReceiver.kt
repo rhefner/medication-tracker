@@ -5,12 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.hefner.pillo.PilloApp
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZonedDateTime
-import kotlin.math.abs
 
 /**
  * Fires when a scheduled (or snoozed) alarm goes off: posts the full-screen alarm
@@ -24,8 +25,25 @@ class AlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == ACTION_CHAIN_KEEPER) {
-            // Daily watchdog: re-arms every chain that may have died silently.
-            runCatching { PilloApp.get()?.restartAlarms() }
+            // Daily watchdog. goAsync + scope keeps the process alive while the
+            // re-arm pass runs; the NEXT 24h tick is armed from THIS tick first
+            // (before the full restartAlarms pass), so the watchdog chain renews
+            // itself instead of sliding its horizon on every incidental re-arm.
+            val pending = goAsync()
+            alarmScope(context).launch {
+                runCatching {
+                    val app = PilloApp.get()
+                    if (app != null) {
+                        app.container.scheduler.scheduleChainKeeper()
+                        app.restartAlarms()
+                    } else {
+                        AlarmScheduler(context).scheduleChainKeeper()
+                    }
+                }.onFailure {
+                    Log.w(TAG, "chain-keeper watchdog pass failed; next tick still armed", it)
+                }
+                pending.finish()
+            }
             return
         }
         if (intent.action != ACTION_ALARM) return
@@ -35,7 +53,7 @@ class AlarmReceiver : BroadcastReceiver() {
         val kind = intent.getStringExtra(EXTRA_KIND) ?: KIND_MAIN
 
         val pending = goAsync()
-        val scope = PilloApp.get()?.container?.scope ?: CoroutineScope(Dispatchers.IO)
+        val scope = alarmScope(context)
         scope.launch {
             try {
                 handle(context, medId, slot, kind)
@@ -52,6 +70,20 @@ class AlarmReceiver : BroadcastReceiver() {
                 pending.finish()
             }
         }
+    }
+
+    /**
+     * Scope for receiver work: the app-wide scope when the process is warm, else a
+     * fresh IO scope. Both carry a SupervisorJob + CoroutineExceptionHandler so a
+     * failure inside a launched coroutine is logged instead of killing the process
+     * (a receiver running before DataStore/Room has warmed can otherwise trigger a
+     * crash-retry loop on every TIME_SET/TIMEZONE_CHANGED dispatch).
+     */
+    private fun alarmScope(context: Context): CoroutineScope {
+        val handler = CoroutineExceptionHandler { _, e ->
+            Log.w(TAG, "alarm coroutine failed; handled without crash", e)
+        }
+        return PilloApp.get()?.container?.scope ?: CoroutineScope(SupervisorJob() + Dispatchers.IO + handler)
     }
 
     private suspend fun handle(context: Context, medId: Long, slot: Long, kind: String) {
@@ -76,10 +108,16 @@ class AlarmReceiver : BroadcastReceiver() {
 
         val now = ZonedDateTime.now()
         val slotDate = Instant.ofEpochMilli(slot).atZone(now.zone).toLocalDate()
-        // Freshness uses a ±2h tolerance window instead of an exact-millis match, so a
-        // DST shift or a mid-day timezone change does not drop the firing as "stale".
-        val fresh = schedule.occurrencesOn(slotDate).any {
-            abs(it.atZone(now.zone).toInstant().toEpochMilli() - slot) <= STALENESS_TOLERANCE_MILLIS
+        // Freshness compares the armed instant against the slot grid over a THREE-DAY
+        // window (slotDate-1 .. slotDate+1) instead of an exact/±2h match on one day:
+        // travelling east/west more than ~2h (or across the dateline) shifts the
+        // same-day grid more than the old tolerance allowed, which silently dropped
+        // legitimate firings and let scheduleNext re-anchor away from them.
+        val fresh = (-1L..1L).any { dayOffset ->
+            val date = slotDate.plusDays(dayOffset)
+            schedule.occurrencesOn(date).any {
+                kotlin.math.abs(it.atZone(now.zone).toInstant().toEpochMilli() - slot) <= STALENESS_TOLERANCE_MILLIS
+            }
         }
 
         // Arm the chain FIRST: whatever happens while notifying, the next occurrence
@@ -100,6 +138,9 @@ class AlarmReceiver : BroadcastReceiver() {
         const val KIND_SNOOZE = "SNOOZE"
         private const val TAG = "PilloAlarm"
         private const val SAFETY_REARM_MILLIS = 5 * 60_000L
-        private const val STALENESS_TOLERANCE_MILLIS = 2 * 60 * 60_000L
+        // Half-day tolerance: comfortably wider than any real UTC-offset shift, so no
+        // legitimate travel/timezone firing is "stale"; the 3-day date window keeps
+        // clock-jitter false-positives out.
+        private const val STALENESS_TOLERANCE_MILLIS = 12 * 60 * 60_000L
     }
 }

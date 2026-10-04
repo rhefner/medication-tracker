@@ -1,6 +1,8 @@
 package com.hefner.pillo.data
 
 import android.content.Context
+import android.media.RingtoneManager
+import android.net.Uri
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -46,12 +48,16 @@ class SettingsStore(@Suppress("unused") private val dao: PilloDao, private val c
     /** Loads persisted values into memory. Call once at app start. */
     suspend fun refresh() {
         val prefs = store.data.first()
+        // Validate on READ too: a sound file deleted since it was picked must degrade
+        // to the system default rather than keep silently silencing every alarm.
+        val stored = prefs[KEY_SOUND] ?: ""
+        val sound = stored.takeIf { it.isBlank() || isPlayableSound(it) } ?: ""
         _state.value = Snapshot(
             snoozeDefaultMinutes = prefs[KEY_SNOOZE] ?: 10,
             autoSnoozeInCall = prefs[KEY_IN_CALL] ?: true,
             clock24h = prefs[KEY_CLOCK24] ?: false,
             themeMode = prefs[KEY_THEME] ?: "system",
-            alarmSoundUri = prefs[KEY_SOUND] ?: "",
+            alarmSoundUri = sound,
         )
     }
 
@@ -77,9 +83,35 @@ class SettingsStore(@Suppress("unused") private val dao: PilloDao, private val c
         refresh()
     }
 
-    /** Empty string resets to the system default alarm sound. */
+    /**
+     * True when [uri] names a sound the device can actually play right now: the
+     * system default alarm, or a ringtone whose URI resolves through
+     * RingtoneManager / an openable content stream. An unvalidated, unresolvable
+     * content:// URI would pin the alarm channel to a sound that plays nothing —
+     * silent alarms with no fallback — so anything failing this probe is rejected.
+     */
+    private fun isPlayableSound(uri: String): Boolean {
+        if (uri.isBlank()) return false
+        val app = context.applicationContext
+        val defaultAlarm = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        if (defaultAlarm != null && uri == defaultAlarm.toString()) return true
+        val parsed = runCatching { Uri.parse(uri) }.getOrNull() ?: return false
+        if (parsed.scheme == null) return false
+        val ringtoneOk = runCatching { RingtoneManager.getRingtone(app, parsed) != null }.getOrDefault(false)
+        if (ringtoneOk) return true
+        return runCatching {
+            app.contentResolver.openInputStream(parsed)?.use { true } ?: false
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Empty string resets to the system default alarm sound. A non-empty URI is only
+     * persisted when it currently resolves to a playable sound; an unresolvable URI
+     * resets the setting to the default instead of persisting a silently-dead sound.
+     */
     suspend fun setAlarmSoundUri(uri: String) {
-        store.edit { it[KEY_SOUND] = uri }
+        val validated = if (uri.isBlank() || isPlayableSound(uri)) uri else ""
+        store.edit { it[KEY_SOUND] = validated }
         refresh()
     }
 

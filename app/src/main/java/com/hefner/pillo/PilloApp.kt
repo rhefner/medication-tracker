@@ -3,10 +3,12 @@ package com.hefner.pillo
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import com.hefner.pillo.alarm.AlarmScheduler
 import com.hefner.pillo.data.PilloDatabase
 import com.hefner.pillo.data.Repository
 import com.hefner.pillo.data.SettingsStore
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,7 +17,16 @@ import java.time.ZonedDateTime
 
 class AppContainer(context: Context) {
 
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /**
+     * Scope-wide crash containment: a failed coroutine logs instead of killing the
+     * process (a boot-time DB/zone failure used to propagate to the default handler
+     * and crash-retry on every TIME_SET/TIMEZONE_CHANGED dispatch).
+     */
+    private val scopeHandler = CoroutineExceptionHandler { _, e ->
+        Log.w("PilloApp", "background scope coroutine failed", e)
+    }
+
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + scopeHandler)
 
     private val db: PilloDatabase = PilloDatabase.build(context)
 
@@ -25,9 +36,17 @@ class AppContainer(context: Context) {
 
     val repository: Repository = Repository(db.dao(), context, scheduler, scope, settings)
 
+    /**
+     * Sequential, not concurrent: the catch-up pass must NOT start until
+     * [SettingsStore.refresh] has completed, or a boot re-fire reads the Snapshot
+     * default alarmSoundUri="" and silently ignores the user's custom sound.
+     */
     fun start() {
-        scope.launch { settings.refresh() }
-        rescheduleAllAndFireMissed()
+        scope.launch {
+            runCatching { settings.refresh() }
+                .onFailure { Log.w("PilloApp", "settings refresh failed; using defaults", it) }
+            rescheduleAllAndFireMissed()
+        }
     }
 
     /**

@@ -109,7 +109,8 @@ interface PilloDao {
     @Query("SELECT * FROM dose_logs WHERE medId = :medId AND scheduledAt = :slot LIMIT 1")
     suspend fun findLog(medId: Long, slot: Long): DoseLogEntity?
 
-    @Query("SELECT * FROM dose_logs WHERE medId = :medId AND prn = 1 ORDER BY actionAt DESC LIMIT 1")
+    // Only TAKEN PRN logs dedup: a skipped PRN slot must never block a later real dose.
+    @Query("SELECT * FROM dose_logs WHERE medId = :medId AND prn = 1 AND action = 'TAKEN' ORDER BY actionAt DESC LIMIT 1")
     suspend fun lastPrnLog(medId: Long): DoseLogEntity?
 
     @Query("DELETE FROM dose_logs WHERE medId = :medId AND scheduledAt = :slot")

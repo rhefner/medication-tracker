@@ -64,15 +64,18 @@ class Repository(
         if (saved.active && saved.toSchedule().isActive()) {
             scheduler.scheduleNext(id, saved.toSchedule(), ZonedDateTime.now())
         } else {
-            scheduler.cancel(id)
+            scheduler.cancel(id, saved.toSchedule())
             AlarmNotifier.cancel(context, id)
         }
     }
 
     /** Deletes the row and tears down its armed alarms + pinned notification. */
     suspend fun deleteMedication(id: Long) {
-        scheduler.cancel(id)
-        AlarmNotifier.cancel(context, id)
+        val entity = dao.getMed(id)
+        if (entity != null) {
+            scheduler.cancel(id, entity.toSchedule())
+            AlarmNotifier.cancel(context, id)
+        }
         dao.deleteMed(id)
     }
 
@@ -125,14 +128,16 @@ class Repository(
     }
 
     /**
-     * Rearms every active medication. If the most recent occurrence is 25 min..2 h in the
-     * past and was never logged, the alarm fires immediately (device was off / app updated).
-     * Older than that: silently reschedule — the slot shows as "Missed" on the Calendar
-     * instead of ringing half a day late.
+     * Rearms every active medication. If the most recent occurrence is ≤4 h in the past
+     * and was never logged, it is caught up honestly: ≤45 min overdue the alarm rings
+     * immediately (device was off / app updated); older than that a MISSED (SKIPPED)
+     * log row is written so the slot is accounted in History/Adherence instead of
+     * vanishing, and the chain simply re-anchors from now.
      */
     suspend fun rescheduleAllAndFireMissed(now: ZonedDateTime) {
         val nowMillis = now.toInstant().toEpochMilli()
-        val fireGrace = 2 * 60 * 60_000L
+        val ringWindow = 45 * 60_000L
+        val catchUpWindow = 4 * 60 * 60_000L
         for (entity in dao.getAllMeds()) {
             if (!entity.active) continue
             val med = entity.toDomain()
@@ -141,12 +146,26 @@ class Repository(
             if (prev != null) {
                 val slot = prev.toInstant().toEpochMilli()
                 val overdueFor = nowMillis - slot
-                if (overdueFor > 25 * 60_000L && overdueFor <= fireGrace &&
+                if (overdueFor in (25 * 60_000L + 1)..catchUpWindow &&
                     dao.findLog(entity.id, slot) == null
                 ) {
-                    AlarmNotifier.show(context, entity, slot, snoozed = false, soundUri = settings.snapshot.alarmSoundUri)
-                    scheduler.scheduleNext(entity.id, med.schedule, prev)
-                    continue
+                    if (overdueFor <= ringWindow) {
+                        AlarmNotifier.show(context, entity, slot, snoozed = false, soundUri = settings.snapshot.alarmSoundUri)
+                        scheduler.scheduleNext(entity.id, med.schedule, prev)
+                        continue
+                    }
+                    // Older than the ring window but inside catch-up: account for the
+                    // slot honestly as a skipped (missed) dose rather than dropping it.
+                    dao.insertLog(
+                        DoseLogEntity(
+                            medId = entity.id,
+                            medName = entity.name,
+                            scheduledAt = slot,
+                            actionAt = nowMillis,
+                            action = DoseAction.SKIPPED.name,
+                            prn = false,
+                        ),
+                    )
                 }
             }
             scheduler.scheduleNext(entity.id, med.schedule, now)
