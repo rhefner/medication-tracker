@@ -189,7 +189,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun takePrn(med: Medication) {
         viewModelScope.launch {
-            container.repository.logDose(med, -1L, DoseAction.TAKEN, prn = true)
+            container.repository.logDose(med, 0L, DoseAction.TAKEN, prn = true)
             _snack.emit(Snack("${med.name} logged"))
         }
     }

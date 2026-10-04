@@ -50,10 +50,7 @@ class Repository(
     /** Import path: REPLACE on the (medId, scheduledAt) unique index — idempotent. */
     suspend fun insertLogReplace(log: DoseLogEntity) = dao.insertLog(log)
 
-    /**
-     * Reverts a scheduled dose action (undo). PRN logs (slot -1) are not undoable.
-     * Undoing a TAKEN entry restores the stock that taking it had decremented.
-     */
+    /** Reverts a dose action (undo). Works for scheduled AND PRN logs now. */
     suspend fun undoDose(medId: Long, slotMillis: Long) {
         if (slotMillis < 0) return
         db.withTransaction {
@@ -136,7 +133,7 @@ class Repository(
                 DoseLogEntity(
                     medId = med.id,
                     medName = med.name,
-                    scheduledAt = if (prn) -1L else slotMillis,
+                    scheduledAt = if (prn) actionAtMillis else slotMillis,
                     actionAt = actionAtMillis,
                     action = action.name,
                     prn = prn,

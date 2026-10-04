@@ -121,9 +121,11 @@ class AlarmReceiver : BroadcastReceiver() {
         val soundUri = container.settings.snapshot.alarmSoundUri
 
         // "Already handled" applies to MAIN and SNOOZE firings alike: if this slot was
-        // already logged (e.g. taken from the app while the alarm was queued), drop the
-        // re-fire.
-        val handled = container.repository.findLog(medId, slot) != null
+        // already TERMINALLY logged (TAKEN/SKIPPED/EXPIRED — e.g. taken from the app
+        // while the alarm was queued), drop the re-fire. A SNOOZED row must NOT count:
+        // it is the honest-history record of the user snoozing, and the whole point of
+        // the snooze is to re-notify later.
+        val handled = container.repository.findLog(medId, slot)?.let { it.action != "SNOOZED" } == true
 
         if (kind == KIND_SNOOZE) {
             // Re-fire the same dose; the next scheduled dose was already armed.

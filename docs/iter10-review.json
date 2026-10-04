@@ -1,0 +1,32 @@
+[
+  {
+    "issue": "Snooze re-fire is silently DEAD (iter-9 regression): because every snooze/expiry now writes a log, the SNOOZE re-fire finds a log and never re-notifies. User taps Snooze 15m -> SNOOZED log written (AlarmActivity.complete, ~L165-190) -> at +15m AlarmReceiver.handle KIND_SNOOZE checks `handled = findLog(medId, slot) != null` (AlarmNotifier.kt is shown only `if (!handled)`, AlarmReceiver.kt L126-133) -> handled=true -> no re-fire notification, ever. Snooze now degrades to 'skip until next slot'; the onStop 2-min re-arm is a no-op for the same reason.",
+    "severity": "high",
+    "evidence": "AlarmReceiver.kt L126-133 (`handled` gates SNOOZE re-fire notification); AlarmActivity.kt L165-190 (complete() writes SNOOZED log before arming the snooze re-fire); also L107-109 (in-call auto-snooze never re-fires either).",
+    "fix": "In AlarmReceiver.handle, treat only terminal actions as handled: `val log = findLog(medId, slot); val handled = log != null && log.action != DoseAction.SNOOZED`. SNOOZED rows must not suppress re-notification; keep them for History honesty (insertLog REPLACE updates the row to TAKEN/SKIPPED when the user finally acts). Add a JVM test: slot with SNOOZED log -> SNOOZE firing still posts."
+  },
+  {
+    "issue": "CSV import is NOT idempotent and blocks the UI thread. (a) importCsv rebuilds MedicationEntity WITHOUT id, so Room autoGenerate inserts DUPLICATE meds on re-import instead of the 'REPLACE preserving ids' the KDoc claims; dose_log rows then re-key via findMedByName (first match -> wrong/new med). (b) Any malformed/partial export throws inside the per-line parse (LocalDateTime.parse / r[3] out of bounds) and aborts mid-loop with no transaction -> half-imported DB. (c) The whole runBlocking body runs on the main thread: SettingsScreen.kt L83-90 invokes importCsv directly from the ActivityResult callback.",
+    "severity": "high",
+    "evidence": "SettingsViewModel.kt L48-96 (entity built without id at L73-78; parse/zone errors L83-94; runBlocking); SettingsScreen.kt L87 (main-thread call).",
+    "fix": "Wrap the import loop in repository db.withTransaction, resolve meds by name and upsert with the EXISTING id; skip malformed rows (count them, report 'imported N, skipped M' in the snackbar). Run the body on Dispatchers.IO. Store/export slot times as epoch millis (or append zone id) to kill the export-zone != import-zone shift."
+  },
+  {
+    "issue": "PRN history silently self-erases. All PRN logs share scheduledAt=-1 and the v2 unique index is (medId, scheduledAt), so the FIRST PRN log for a med is permanently unique: any later PRN dose >60s outside the PrnDedup window violates the index and REPLACE-deletes the older PRN log instead of appending. History and the 30/365d adherence data lose every earlier PRN entry; undoDose also refuses slotMillis<0, so PRN logs can never be undone.",
+    "severity": "high",
+    "evidence": "PilloDatabase.kt L66-68 (unique index comment acknowledges 'PRN rows share scheduledAt = -1, so a med keeps exactly one PRN row'); Repository.logDose PRN path writes scheduledAt=-1 + PrnDedup-only dedup; undoDose early-returns on slotMillis<0.",
+    "fix": "Write PRN logs with scheduledAt = actionAtMillis (or -actionAt) so the unique index only dedups same-moment double-taps, keeping the PrnDedup 60s window as the semantic guard; alternatively drop PRN from the unique index. Add a test: two PRN doses 5 min apart => two rows."
+  },
+  {
+    "issue": "Missed/expired dose catch-up conflicts with the new EXPIRED/SNOOZED logs (double-fire of honesty). A slot expiring at 30 min writes an EXPIRED log; Home then renders that slot as SKIPPED all day (statusFor maps EXPIRED->SKIPPED), and Calendar/History 'Take/Skip' on any slot that already holds a SNOOZED/EXPIRED row hits the logDose dedup guard (`findLog != null -> return null`): the tap SILENTLY writes nothing yet the snackbar announces 'taken', and 'Undo' then deletes nothing while claiming 'stock restored'. Late catch-up of an expired dose is impossible.",
+    "severity": "medium",
+    "evidence": "Repository.kt logDose dedup guard (~L120-135, unconditional on existing log); HomeViewModel.kt L143-153 (statusFor EXPIRED->SKIPPED); CalendarViewModel.kt L142-154 (setSlot/undo emit success snackbars even when logDose/undoDose no-op).",
+    "fix": "Make logDose return a Boolean/enum (written | deduped) and REPLACE-overwrite non-terminal (SNOOZED/EXPIRED) logs with TAKEN/SKIPPED so catch-up works and history stays honest; gate the Calendar/History snackbars on the write result so undo and status reflect reality."
+  },
+  {
+    "issue": "Glance home-screen widget still absent (biggest remaining Pillo parity item, deferred since iter-7). Zero Glance/appwidget code in the repo (grep over app/src finds none). 'Next dose + quick take' glanceable widget is Pillo's most-used surface after the alarm; Today/Meds already compute exactly the needed state (nextOccurrenceAfter, unlogged past slots) in HomeViewModel.build, so only the widget layer is missing.",
+    "severity": "medium",
+    "evidence": "grep -rn 'Glance|appwidget' over app/src/**.kt, res/xml, build.gradle(.kts) -> 0 hits; iter-7 ledger deferral.",
+    "fix": "Add androidx.glance:glance-appwidget; NextDoseGlanceWidget (GlanceAppWidget) rendering next-dose name/time + next-N-items from Repository.observeActiveMeds/occurrencesOn, with tap-to-open Home (and optionally a Take action via ACTION_QUICK_LOG broadcast); PilloGlanceWidgetProvider registered in the manifest (receiver with APPWIDGET_UPDATE); refresh via Glance update request after each logDose and in AlarmReceiver."
+  }
+]
