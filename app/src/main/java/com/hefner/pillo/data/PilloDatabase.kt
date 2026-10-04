@@ -129,6 +129,9 @@ interface PilloDao {
 
     @Query("SELECT * FROM dose_logs ORDER BY actionAt ASC")
     suspend fun getAllLogs(): List<DoseLogEntity>
+
+    @Query("SELECT * FROM medications WHERE name = :name LIMIT 1")
+    suspend fun findMedByName(name: String): MedicationEntity?
 }
 
 @Database(

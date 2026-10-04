@@ -3,9 +3,12 @@ package com.hefner.pillo.ui.medit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -245,8 +248,15 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
                     }
                     TextButton(onClick = { showTimePicker = true }) { Text("+ Add time") }
                     if (form.scheduleType == ScheduleType.WEEKLY) {
-                        Text("Days of week", style = MaterialTheme.typography.titleSmall)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "Days of week",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (form.days.isEmpty()) MaterialTheme.colorScheme.error else androidx.compose.material3.LocalContentColor.current,
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                        ) {
                             DayOfWeek.entries.forEach { d ->
                                 FilterChip(
                                     selected = d in form.days,
@@ -258,8 +268,16 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
                                         }
                                     },
                                     label = { Text(d.name.take(3)) },
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                 )
                             }
+                        }
+                        if (form.days.isEmpty()) {
+                            Text(
+                                "Pick at least one day",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
                         }
                     }
                     if (form.scheduleType == ScheduleType.INTERVAL) {

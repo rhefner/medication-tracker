@@ -45,6 +45,11 @@ class Repository(
 
     suspend fun getAllLogs(): List<DoseLog> = dao.getAllLogs().map { it.toDomain() }
 
+    suspend fun findMedByName(name: String): MedicationEntity? = dao.findMedByName(name)
+
+    /** Import path: REPLACE on the (medId, scheduledAt) unique index — idempotent. */
+    suspend fun insertLogReplace(log: DoseLogEntity) = dao.insertLog(log)
+
     /**
      * Reverts a scheduled dose action (undo). PRN logs (slot -1) are not undoable.
      * Undoing a TAKEN entry restores the stock that taking it had decremented.

@@ -30,12 +30,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,6 +56,7 @@ import com.hefner.pillo.domain.Medication
 import com.hefner.pillo.ui.theme.errorContainerDark
 import com.hefner.pillo.ui.theme.primaryDark
 import com.hefner.pillo.ui.util.MedIcons
+import com.hefner.pillo.ui.theme.PilloTheme
 import com.hefner.pillo.ui.util.TimeFmt
 import kotlinx.coroutines.launch
 
@@ -77,6 +80,7 @@ class AlarmActivity : ComponentActivity() {
     private var expiryRunnable: Runnable? = null
 
     private var med by mutableStateOf<Medication?>(null)
+    private var themeMode by mutableStateOf("system")
     private var snoozeDefault by mutableStateOf(10)
     private var autoSnoozeInCall by mutableStateOf(true)
     private var clock24h by mutableStateOf(false)
@@ -106,21 +110,25 @@ class AlarmActivity : ComponentActivity() {
             }
         }
 
-        // Auto-expire the alarm after 30 min so an unanswered dose eventually stops
-        // ringing (and stops re-firing) instead of hanging around forever.
-        val expiry = Runnable { if (!isResolved) doSnooze(snoozeDefault) }
+        // Auto-expire the alarm after 30 min: write an EXPIRED log and arm the NEXT
+        // slot — the dose stops ringing entirely instead of re-snoozing forever.
+        val expiry = Runnable {
+            if (!isResolved) complete(DoseAction.EXPIRED, snoozeMinutes = null)
+        }
         expiryRunnable = expiry
         expiryHandler.postDelayed(expiry, 30 * 60_000L)
 
         setContent {
-            AlarmScreen(
-                med = med,
-                slotMillis = slotMillis,
-                clock24h = clock24h,
-                onTaken = { complete(DoseAction.TAKEN, snoozeMinutes = null) },
-                onSkip = { complete(DoseAction.SKIPPED, snoozeMinutes = null) },
-                onSnooze = { minutes -> complete(DoseAction.SNOOZED, snoozeMinutes = minutes) },
-            )
+            PilloTheme(themeMode = themeMode) {
+                AlarmScreen(
+                    med = med,
+                    slotMillis = slotMillis,
+                    clock24h = clock24h,
+                    onTaken = { complete(DoseAction.TAKEN, snoozeMinutes = null) },
+                    onSkip = { complete(DoseAction.SKIPPED, snoozeMinutes = null) },
+                    onSnooze = { minutes -> complete(DoseAction.SNOOZED, snoozeMinutes = minutes) },
+                )
+            }
         }
     }
 
@@ -164,13 +172,20 @@ class AlarmActivity : ComponentActivity() {
         if (container != null) {
             val m = med
             lifecycleScope.launch {
-                when {
-                    snoozeMinutes != null ->
+                // Every path writes an honest log row: TAKEN/SKIPPED as the action,
+                // SNOOZED for a re-fire, EXPIRED for the 30-min cap. findLog() checks
+                // medId+slot regardless of action, so a logged snooze/expiry stops
+                // later re-fires from re-notifying.
+                if (m != null) {
+                    container.repository.logDose(m, slotMillis, action)
+                    if (snoozeMinutes == null) {
+                        container.scheduler.scheduleNext(medId, m.schedule, java.time.ZonedDateTime.now())
+                    } else {
                         container.scheduler.scheduleSnooze(
                             medId, slotMillis,
                             System.currentTimeMillis() + snoozeMinutes * 60_000L,
                         )
-                    m != null -> container.repository.logDose(m, slotMillis, action)
+                    }
                 }
                 finish()
             }
@@ -248,7 +263,7 @@ private fun AlarmScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF1A0B0E)),
+            .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -256,6 +271,7 @@ private fun AlarmScreen(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(28.dp),
         ) {
             Box(
@@ -272,7 +288,7 @@ private fun AlarmScreen(
                 )
             }
             Spacer(Modifier.height(24.dp))
-            Text("Time for your meds", color = Color(0xFFFFB4AB), fontSize = 16.sp)
+            Text("Time for your meds", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp)
             Spacer(Modifier.height(8.dp))
             Text(
                 med?.name ?: "Medication",
@@ -284,19 +300,19 @@ private fun AlarmScreen(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     listOf(med.strength, med.amount).filter { it.isNotBlank() }.joinToString(" · "),
-                    color = Color(0xFFE6C0BE),
+                    color = MaterialTheme.colorScheme.onBackground,
                     fontSize = 18.sp,
                 )
             }
             Spacer(Modifier.height(4.dp))
-            Text(time, color = Color(0xFFE6C0BE), fontSize = 20.sp, fontWeight = FontWeight.Medium)
+            Text(time, color = MaterialTheme.colorScheme.onBackground, fontSize = 20.sp, fontWeight = FontWeight.Medium)
 
             Spacer(Modifier.height(36.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(
                     onClick = onSkip,
                     modifier = Modifier.weight(1f).height(56.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFFB4AB)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
                 ) { Text("Skip") }
                 Button(
                     onClick = onTaken,
@@ -305,7 +321,7 @@ private fun AlarmScreen(
                 ) { Text("Taken", fontSize = 18.sp) }
             }
             Spacer(Modifier.height(20.dp))
-            Text("Snooze for…", color = Color(0xFFE6C0BE), fontSize = 14.sp)
+            Text("Snooze for…", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp)
             Spacer(Modifier.height(8.dp))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -90,6 +90,7 @@ class MedEditViewModel(app: Application, private val medId: Long) : AndroidViewM
     fun save() {
         val f = _form.value
         if (f.name.isBlank()) return
+        if (f.scheduleType == ScheduleType.WEEKLY && f.days.isEmpty()) return
         // Parse/validate raw text fields; surface errors instead of silently coercing.
         val amountVal = FormFields.parseAmount(f.amountText) ?: run {
             _form.value = f.copy(); return

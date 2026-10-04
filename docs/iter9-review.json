@@ -1,0 +1,32 @@
+[
+  {
+    "issue": "Snooze/expiry never logs a dose; slot re-fires forever. AlarmActivity.complete()'s `when` is exclusive: snooze branch only calls scheduleSnooze, never logDose — manual snooze, auto-snooze-in-call, and the 30-min auto-expire log nothing. AlarmReceiver drops re-fires only when findLog(medId,slot)!=null, now always null, so SNOOZE re-notifies endlessly; the 30-min expiry re-snoozes +N min forever (onStop adds +2min re-arms), so the ux1 'alarm stops after 30 min' fix is a no-op and the dose vanishes from History/adherence. Benchmark #3 gap; ledger iter7 claims EXPIRED logs — they don't exist.",
+    "severity": "high",
+    "evidence": "alarm/AlarmActivity.kt:157-184 (snooze!=null -> scheduleSnooze, else logDose), :111-113 expiry re-snooze, :136-145 onStop +2min re-arm; alarm/AlarmReceiver.kt:126-133 (`handled` always false)",
+    "fix": "Log SNOOZED/EXPIRED in the snooze branch before scheduleSnooze; on 30-min expiry log EXPIRED and stop re-arming (arm next slot via scheduleNext). ~45 min."
+  },
+  {
+    "issue": "Alarm screen bypasses the theme system. setContent calls AlarmScreen directly — no PilloTheme wrapper (main activity wraps it). Hard-codes a dark-only palette (0xFF1A0B0E bg, 0xFFFFB4AB); un-wrapped FilterChips/Skip button inherit ambient/dynamic colors, so Theme=Light users get a black alarm screen and Dark chips don't match the app palette.",
+    "severity": "medium",
+    "evidence": "alarm/AlarmActivity.kt:115-124 (no PilloTheme), :251 hard-coded bg, :296-322 chips/buttons unthemed; ui/PilloMainActivity.kt:70, ui/theme/Theme.kt:54",
+    "fix": "Wrap AlarmScreen in PilloTheme(themeMode = settings.snapshot.themeMode) read before setContent; replace hexes with colorScheme-derived accents. ~30 min."
+  },
+  {
+    "issue": "Landscape/short-height overflow. AlarmScreen is a centered Column with fixed spacers (96dp icon + 24/36/20dp gaps) in a fillMaxSize Box with NO verticalScroll — on landscape phones/foldables Take/Skip and the snooze chips scroll off-screen unreachable, so the alarm rings until expiry (worse with #1). MedEditScreen's WEEKLY day-picker Row (7 FilterChips) has no horizontalScroll, unlike the alarm snooze row (iter5) — SAT/SUN clipped on narrow screens.",
+    "severity": "medium",
+    "evidence": "alarm/AlarmActivity.kt:248-324 (no verticalScroll, fixed spacers); ui/medit/MedEditScreen.kt:247-263 (day-picker Row lacks horizontalScroll; cf. AlarmActivity.kt:312)",
+    "fix": "Make AlarmScreen Column verticalScroll (safeDrawingPadding + spacedBy instead of fixed spacers); wrap day-picker Row in horizontalScroll, 48dp min chips. ~30-40 min."
+  },
+  {
+    "issue": "WEEKLY schedule saves with zero weekdays = silent dead schedule. Day chips toggle to an empty set and Save stays enabled; the VM persists the empty set. Empty-daysOfWeek WEEKLY is dormant (isDormant -> isActive false), so scheduleNext arms nothing — the med looks Active on Today/Calendar but never rings, with no warning. Same silent-failure class as the iter2/5 interval-anchor fixes.",
+    "severity": "medium",
+    "evidence": "ui/medit/MedEditScreen.kt:247-264 (chips, no min-1 guard); ui/medit/MedEditViewModel.kt:103 (days unvalidated); domain/Schedule.kt:31-39 (isDormant); alarm/AlarmScheduler.kt:51-54 (scheduleNext early-return on null)",
+    "fix": "Inline error 'Pick at least one day' + disabled Save when days is empty (FormFields validation pattern), or block un-toggling the last day. Add ScheduleTest. ~30 min."
+  },
+  {
+    "issue": "CSV export dead-ends and its snackbar is misplaced. exportMessage renders as a raw Snackbar OUTSIDE the Scaffold (no SnackbarHostState) — floats over the TopAppBar, never auto-dismisses (HomeScreen has the correct SnackbarHost pattern). Export is also one-way: benchmark #13 backup needs a restore path — the exported '# medications'/'# dose_log' sections have no importer, so a device change loses all history.",
+    "severity": "medium",
+    "evidence": "ui/settings/SettingsScreen.kt:64-82 (raw Snackbar before Scaffold), :176-178 (Export CSV, no Import); ui/settings/SettingsViewModel.kt:45-81 (exportCsv; no parse/restore anywhere in data/)",
+    "fix": "(a) hoist SnackbarHostState + showSnackbar via Scaffold (HomeScreen pattern); (b) add OpenDocument('text/csv') Import skipping '#' lines, parsing both sections, reusing the unique (medId,scheduledAt) index with insertLog=REPLACE for idempotent re-import. ~45-60 min."
+  }
+]
