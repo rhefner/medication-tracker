@@ -24,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -58,6 +59,26 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
             putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, current)
         }
         ringtonePicker.launch(intent)
+    }
+
+    // CSV export via the Storage Access Framework — no storage permission needed.
+    var exportMessage by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf<String?>(null)
+    }
+    val exportCsv = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri ->
+        if (uri != null) {
+            val ok = runCatching {
+                viewModel.exportCsv(context, uri)
+            }.isSuccess
+            exportMessage = if (ok) "Export complete" else "Export failed"
+        }
+    }
+    exportMessage?.let { msg ->
+        androidx.compose.material3.Snackbar(
+            action = { TextButton(onClick = { exportMessage = null }) { Text("OK") } },
+        ) { Text(msg) }
     }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }) { padding ->
@@ -151,8 +172,13 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                     )
                 }
             }
+            // Data export (Pillo parity: backup without accounts/cloud).
+            TextButton(onClick = {
+                exportCsv.launch("pillo-export-${System.currentTimeMillis()}.csv")
+            }) { Text("Export data (CSV)") }
+
             Text(
-                "Pillo (ad-free) · v1.2.0 · all data stays on this device · no ads, no account, no internet permission.",
+                "Pillo (ad-free) · ${com.hefner.pillo.BuildConfig.VERSION_NAME} · all data stays on this device · no ads, no account, no internet permission.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }

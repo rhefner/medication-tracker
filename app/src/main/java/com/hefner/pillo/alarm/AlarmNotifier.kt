@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.hefner.pillo.R
 import com.hefner.pillo.data.MedicationEntity
+import com.hefner.pillo.domain.DoseAction
 
 /** Builds and posts the full-screen medication alarm notification. */
 object AlarmNotifier {
@@ -146,7 +147,27 @@ object AlarmNotifier {
             @Suppress("DEPRECATION")
             builder.setSound(sound, AudioAttributes.USAGE_ALARM)
         }
-        NotificationManagerCompat.from(context).notify(notifId(med.id), builder.build())
+        NotificationManagerCompat.from(context).run {
+            if (areNotificationsEnabled()) {
+                // Quick actions: log the dose straight from the notification (Pillo's
+                // most-used flow). Broadcasts back into AlarmReceiver.ACTION_QUICK_LOG.
+                fun quick(action: DoseAction): PendingIntent {
+                    val i = Intent(context, AlarmReceiver::class.java).setAction(AlarmReceiver.ACTION_QUICK_LOG)
+                        .putExtra(AlarmReceiver.EXTRA_MED_ID, med.id)
+                        .putExtra(AlarmReceiver.EXTRA_SLOT, slotMillis)
+                        .putExtra(AlarmReceiver.EXTRA_KIND, action.name)
+                    return PendingIntent.getBroadcast(
+                        context,
+                        (med.id.toString() + action.name + slotMillis).hashCode(),
+                        i,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                }
+                builder.addAction(0, "Take", quick(DoseAction.TAKEN))
+                builder.addAction(0, "Skip", quick(DoseAction.SKIPPED))
+                notify(notifId(med.id), builder.build())
+            }
+        }
     }
 
     /**

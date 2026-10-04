@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.hefner.pillo.PilloApp
+import com.hefner.pillo.domain.DoseAction
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +47,33 @@ class AlarmReceiver : BroadcastReceiver() {
             }
             return
         }
-        if (intent.action != ACTION_ALARM) return
+        if (intent.action != ACTION_ALARM && intent.action != ACTION_QUICK_LOG) return
+        // Quick-log actions (Take/Skip buttons on the dose notification): log the dose,
+        // cancel the notification, arm the next occurrence — no full-screen activity.
+        if (intent.action == ACTION_QUICK_LOG) {
+            val qMedId = intent.getLongExtra(EXTRA_MED_ID, -1L)
+            val qSlot = intent.getLongExtra(EXTRA_SLOT, -1L)
+            val qAction = intent.getStringExtra(EXTRA_KIND) // TAKEN or SKIPPED
+            if (qMedId <= 0 || qAction == null) return
+            val qPending = goAsync()
+            alarmScope(context).launch {
+                try {
+                    val app = PilloApp.get()
+                    if (app != null && qSlot >= 0) {
+                        val med = app.container.repository.getEntity(qMedId)
+                        if (med != null) {
+                            app.container.repository.logDose(med.toDomain(), qSlot, DoseAction.valueOf(qAction))
+                            AlarmNotifier.cancel(context, qMedId)
+                            app.container.scheduler.scheduleNext(qMedId, med.toDomain().schedule, ZonedDateTime.now())
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "quick-log failed", e)
+                }
+                qPending.finish()
+            }
+            return
+        }
         val medId = intent.getLongExtra(EXTRA_MED_ID, -1L)
         if (medId <= 0) return
         val slot = intent.getLongExtra(EXTRA_SLOT, 0L)
@@ -130,6 +157,7 @@ class AlarmReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_ALARM = "pillo.action.ALARM"
+        const val ACTION_QUICK_LOG = "pillo.action.QUICK_LOG"
         const val ACTION_CHAIN_KEEPER = "pillo.action.CHAIN_KEEPER"
         const val EXTRA_MED_ID = "pillo.extra.MED_ID"
         const val EXTRA_SLOT = "pillo.extra.SLOT"

@@ -130,8 +130,8 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedTextField(
-                    value = form.amount,
-                    onValueChange = { v -> vm.update { it.copy(amount = v) } },
+                    value = form.amountText,
+                    onValueChange = { v -> vm.update { it.copy(amountText = v) } },
                     label = { Text("Dose amount") },
                     modifier = Modifier.weight(1f),
                 )
@@ -265,10 +265,8 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
                     if (form.scheduleType == ScheduleType.INTERVAL) {
                         Text("Repeat every N days (starting today)", style = MaterialTheme.typography.titleSmall)
                         OutlinedTextField(
-                            value = form.intervalDays.toString(),
-                            onValueChange = { v ->
-                                v.toIntOrNull()?.let { n -> vm.update { it.copy(intervalDays = n) } }
-                            },
+                            value = form.daysText,
+                            onValueChange = { v -> vm.update { it.copy(daysText = v) } },
                             label = { Text("Days") },
                             modifier = Modifier.width(140.dp),
                         )
@@ -290,14 +288,14 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
             if (form.stockEnabled) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
-                        value = form.stockCount.toString(),
-                        onValueChange = { v -> v.toIntOrNull()?.let { n -> vm.update { it.copy(stockCount = n) } } },
+                        value = form.stockText,
+                        onValueChange = { v -> vm.update { it.copy(stockText = v) } },
                         label = { Text("Units left") },
                         modifier = Modifier.weight(1f),
                     )
                     OutlinedTextField(
-                        value = form.refillThreshold.toString(),
-                        onValueChange = { v -> v.toIntOrNull()?.let { n -> vm.update { it.copy(refillThreshold = n) } } },
+                        value = form.thresholdText,
+                        onValueChange = { v -> vm.update { it.copy(thresholdText = v) } },
                         label = { Text("Refill at") },
                         modifier = Modifier.weight(1f),
                     )

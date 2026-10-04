@@ -20,17 +20,18 @@ data class MedForm(
     val id: Long = 0,
     val name: String = "",
     val strength: String = "",
-    val amount: String = "1",
+    /** Raw text fields: bound verbatim to the text fields, parsed+validated on save. */
+    val amountText: String = "1",
     val notes: String = "",
     val colorIdx: Int = 0,
     val iconKey: String = "pill",
     val scheduleType: ScheduleType = ScheduleType.DAILY,
     val times: List<LocalTime> = listOf(LocalTime.of(8, 0)),
     val days: Set<DayOfWeek> = DayOfWeek.entries.toSet(),
-    val intervalDays: Int = 2,
+    val daysText: String = "2",
     val stockEnabled: Boolean = false,
-    val stockCount: Int = 0,
-    val refillThreshold: Int = 5,
+    val stockText: String = "0",
+    val thresholdText: String = "5",
     val active: Boolean = true,
     val loaded: Boolean = false,
     /** Interval anchor loaded from the stored schedule (null for new meds / non-interval). */
@@ -63,17 +64,17 @@ class MedEditViewModel(app: Application, private val medId: Long) : AndroidViewM
                     id = med.id,
                     name = med.name,
                     strength = med.strength,
-                    amount = med.amount,
+                    amountText = med.amount,
                     notes = med.notes,
                     colorIdx = PilloColors.indexOf(med.colorArgb).coerceAtLeast(0),
                     iconKey = med.iconKey,
                     scheduleType = schedule.type,
                     times = schedule.times.ifEmpty { listOf(LocalTime.of(8, 0)) },
                     days = schedule.daysOfWeek.ifEmpty { DayOfWeek.entries.toSet() },
-                    intervalDays = if (schedule.intervalDays < 1) 2 else schedule.intervalDays,
+                    daysText = (if (schedule.intervalDays < 1) 2 else schedule.intervalDays).toString(),
                     stockEnabled = med.stockTrackingEnabled,
-                    stockCount = med.stockCount,
-                    refillThreshold = med.refillThreshold,
+                    stockText = med.stockCount.toString(),
+                    thresholdText = med.refillThreshold.toString(),
                     active = med.active,
                     loaded = true,
                     anchorEpochDay = med.schedule.anchor?.toEpochDay(),
@@ -89,6 +90,13 @@ class MedEditViewModel(app: Application, private val medId: Long) : AndroidViewM
     fun save() {
         val f = _form.value
         if (f.name.isBlank()) return
+        // Parse/validate raw text fields; surface errors instead of silently coercing.
+        val amountVal = FormFields.parseAmount(f.amountText) ?: run {
+            _form.value = f.copy(); return
+        }
+        val daysVal = FormFields.parseDays(f.daysText) ?: return
+        val stockVal = FormFields.parseCount(f.stockText) ?: return
+        val thresholdVal = FormFields.parseCount(f.thresholdText) ?: return
         viewModelScope.launch {
             val type = f.scheduleType
             val times = if (type == ScheduleType.PRN) emptyList() else f.times
@@ -104,7 +112,7 @@ class MedEditViewModel(app: Application, private val medId: Long) : AndroidViewM
                 id = f.id,
                 name = f.name.trim(),
                 strength = f.strength.trim(),
-                amount = f.amount.trim().ifBlank { "1" },
+                amount = if (f.amountText.isBlank()) "1" else amountVal.toString(),
                 notes = f.notes.trim(),
                 colorArgb = PilloColors[f.colorIdx],
                 iconKey = f.iconKey,
@@ -112,11 +120,11 @@ class MedEditViewModel(app: Application, private val medId: Long) : AndroidViewM
                 scheduleType = type.name,
                 timesCsv = ScheduleCodec.encodeTimes(times),
                 daysBits = ScheduleCodec.encodeDays(days),
-                intervalDays = f.intervalDays.coerceAtLeast(1),
+                intervalDays = daysVal,
                 anchorEpochDay = ScheduleCodec.encodeAnchor(anchor),
                 stockTrackingEnabled = f.stockEnabled,
-                stockCount = f.stockCount.coerceAtLeast(0),
-                refillThreshold = f.refillThreshold.coerceAtLeast(0),
+                stockCount = stockVal,
+                refillThreshold = thresholdVal,
             )
             container.repository.saveMedication(entity)
             _saved.value = true

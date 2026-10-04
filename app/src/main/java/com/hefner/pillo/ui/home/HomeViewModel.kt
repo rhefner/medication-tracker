@@ -43,6 +43,8 @@ data class HomeState(
     val clock24h: Boolean = false,
     /** True when there are future slots today (list is not "empty", just later). */
     val hasUpcomingToday: Boolean = false,
+    /** True once the user dismissed the first-run welcome card. */
+    val welcomeDismissed: Boolean = false,
 )
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
@@ -69,7 +71,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             container.settings.flow,
             tick,
         ) { meds, logs, settings, _ ->
-            build(meds, logs, settings.clock24h)
+            build(meds, logs, settings.clock24h).copy(welcomeDismissed = settings.welcomeDismissed)
         }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())
 
@@ -190,5 +192,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             container.repository.logDose(med, -1L, DoseAction.TAKEN, prn = true)
             _snack.emit(Snack("${med.name} logged"))
         }
+    }
+
+    fun dismissWelcome() {
+        viewModelScope.launch { container.settings.setWelcomeDismissed(true) }
     }
 }

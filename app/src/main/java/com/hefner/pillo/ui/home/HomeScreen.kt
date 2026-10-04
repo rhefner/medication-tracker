@@ -197,12 +197,42 @@ fun HomeScreen(
             }
             if (state.groups.isEmpty() && !state.loading) {
                 item {
-                    Text(
-                        if (state.prnMeds.isEmpty()) "No medications yet. Tap + to add one."
-                        else "No scheduled doses today. As-needed meds are listed above.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(vertical = 24.dp),
-                    )
+                    if (state.prnMeds.isEmpty() && !state.welcomeDismissed) {
+                        // First-run welcome: explain the flow and offer a clear CTA.
+                        androidx.compose.material3.Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                        ) {
+                            androidx.compose.foundation.layout.Column(
+                                modifier = Modifier.padding(16.dp),
+                            ) {
+                                Text("Welcome to Pillo", style = MaterialTheme.typography.titleMedium)
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    "Add a medication, pick a schedule, and we'll remind you " +
+                                        "with a full-screen alarm until you take it, skip it, or snooze it.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    androidx.compose.material3.Button(onClick = onAddMed) {
+                                        Text("Add your first medication")
+                                    }
+                                    TextButton(onClick = { viewModel.dismissWelcome() }) {
+                                        Text("Dismiss")
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            if (state.prnMeds.isEmpty()) "No medications yet. Tap + to add one."
+                            else "No scheduled doses today. As-needed meds are listed above.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(vertical = 24.dp),
+                        )
+                    }
                 }
             }
             item { Spacer(Modifier.height(12.dp)) }
