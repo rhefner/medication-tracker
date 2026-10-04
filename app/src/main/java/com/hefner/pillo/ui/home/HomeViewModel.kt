@@ -22,7 +22,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
-enum class DoseUiStatus { UPCOMING, DUE, TAKEN, LATE, SKIPPED }
+enum class DoseUiStatus { UPCOMING, DUE, MISSED, TAKEN, LATE, SKIPPED }
 
 data class DoseItem(
     val med: Medication,
@@ -82,7 +82,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val nowMillis = now.toInstant().toEpochMilli()
 
         val items = mutableListOf<DoseItem>()
-        var hasUpcomingToday = false
+        val hasUpcomingToday = meds.any { med ->
+            med.active && med.schedule.type != com.hefner.pillo.domain.ScheduleType.PRN &&
+                med.schedule.occurrencesOn(today).any { it.atZone(zone).toInstant().toEpochMilli() > nowMillis }
+        }
         for (med in meds) {
             if (!med.active) continue
             if (med.schedule.type == com.hefner.pillo.domain.ScheduleType.PRN) continue
@@ -90,11 +93,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 val slotMillis = slot.atZone(zone).toInstant().toEpochMilli()
                 val log = logs.firstOrNull { it.medId == med.id && it.scheduledAt == slotMillis }
                 if (slotMillis > nowMillis) {
-                    hasUpcomingToday = true
                     items += DoseItem(med, slotMillis, statusFor(slotMillis, log, now))
-                } else if (log != null || nowMillis - slotMillis < 60 * 60_000L) {
-                    // Show acted-on slots and anything due within the last hour.
+                } else if (log != null) {
                     items += DoseItem(med, slotMillis, statusFor(slotMillis, log, now))
+                } else {
+                    // Unlogged past slot today: keep visible all day as MISSED.
+                    items += DoseItem(med, slotMillis, DoseUiStatus.MISSED)
                 }
             }
         }
@@ -151,19 +155,37 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         else -> "Night"
     }
 
+    /** Observable event stream for snackbar feedback. */
+    data class Snack(val message: String, val undoMedId: Long = -1, val undoSlot: Long = -1)
+
+    private val _snack = kotlinx.coroutines.flow.MutableSharedFlow<Snack>(extraBufferCapacity = 8)
+    val snack: kotlinx.coroutines.flow.SharedFlow<Snack> = _snack
+
     fun take(med: Medication, slotMillis: Long) {
-        viewModelScope.launch { container.repository.logDose(med, slotMillis, DoseAction.TAKEN) }
+        viewModelScope.launch {
+            container.repository.logDose(med, slotMillis, DoseAction.TAKEN)
+            _snack.emit(Snack("${med.name} taken", med.id, slotMillis))
+        }
     }
 
     fun skip(med: Medication, slotMillis: Long) {
-        viewModelScope.launch { container.repository.logDose(med, slotMillis, DoseAction.SKIPPED) }
+        viewModelScope.launch {
+            container.repository.logDose(med, slotMillis, DoseAction.SKIPPED)
+            _snack.emit(Snack("${med.name} skipped", med.id, slotMillis))
+        }
     }
 
     fun undo(medId: Long, slotMillis: Long) {
-        viewModelScope.launch { container.repository.undoDose(medId, slotMillis) }
+        viewModelScope.launch {
+            container.repository.undoDose(medId, slotMillis)
+            _snack.emit(Snack("Entry reverted"))
+        }
     }
 
     fun takePrn(med: Medication) {
-        viewModelScope.launch { container.repository.logDose(med, -1L, DoseAction.TAKEN, prn = true) }
+        viewModelScope.launch {
+            container.repository.logDose(med, -1L, DoseAction.TAKEN, prn = true)
+            _snack.emit(Snack("${med.name} logged"))
+        }
     }
 }

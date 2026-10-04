@@ -52,7 +52,11 @@ object Adherence {
     ): List<DayAdherence> {
         val takenByDay = logs
             .filter { !it.prn && it.action == DoseAction.TAKEN && it.scheduledAt >= 0 }
-            .groupBy { Instant.ofEpochMilli(it.actionAt).atZone(zone).toLocalDate() }
+            .groupBy {
+                // Credit the dose to the day of its SCHEDULED slot, not when it was taken,
+                // so a dose taken after midnight counts for the correct day.
+                Instant.ofEpochMilli(it.scheduledAt).atZone(zone).toLocalDate()
+            }
         return (0 until window).map { offset ->
             val date = today.minusDays(offset.toLong())
             var scheduled = 0

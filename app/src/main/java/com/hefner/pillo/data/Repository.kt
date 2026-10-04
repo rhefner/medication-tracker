@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.ZonedDateTime
+import kotlin.math.ceil
 
 class Repository(
     private val dao: PilloDao,
@@ -34,10 +35,21 @@ class Repository(
 
     suspend fun findLog(medId: Long, slotMillis: Long): DoseLogEntity? = dao.findLog(medId, slotMillis)
 
-    /** Reverts a scheduled dose action (undo). PRN logs (slot -1) are not undoable. */
+    /**
+     * Reverts a scheduled dose action (undo). PRN logs (slot -1) are not undoable.
+     * Undoing a TAKEN entry restores the stock that taking it had decremented.
+     */
     suspend fun undoDose(medId: Long, slotMillis: Long) {
         if (slotMillis < 0) return
+        val log = dao.findLog(medId, slotMillis) ?: return
         dao.deleteLogFor(medId, slotMillis)
+        if (log.action == DoseAction.TAKEN.name) {
+            val med = dao.getMed(medId)
+            if (med != null && med.stockTrackingEnabled) {
+                val restore = ceil(StockLogic.parseDoseUnits(med.amount)).toInt().coerceAtLeast(1)
+                dao.updateStock(medId, med.stockCount + restore)
+            }
+        }
     }
 
     /** Inserts or updates a medication and (re)schedules its next alarm. */
@@ -66,6 +78,9 @@ class Repository(
         prn: Boolean = false,
         actionAtMillis: Long = System.currentTimeMillis(),
     ) {
+        // Dedup guard: a slot that already has a log (e.g. alarm re-fire after the
+        // user already acted in-app) must never produce a second log row.
+        if (!prn && slotMillis >= 0 && dao.findLog(med.id, slotMillis) != null) return
         dao.insertLog(
             DoseLogEntity(
                 medId = med.id,

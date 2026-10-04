@@ -6,6 +6,8 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -64,6 +66,13 @@ class AlarmActivity : ComponentActivity() {
     private var medId: Long = -1L
     private var slotMillis: Long = 0L
 
+    /** True once the user (or the auto-expiry) has resolved the dose. */
+    @Volatile
+    private var isResolved: Boolean = false
+
+    private val expiryHandler = Handler(Looper.getMainLooper())
+    private var expiryRunnable: Runnable? = null
+
     private var med by mutableStateOf<Medication?>(null)
     private var snoozeDefault by mutableStateOf(10)
     private var autoSnoozeInCall by mutableStateOf(true)
@@ -94,6 +103,12 @@ class AlarmActivity : ComponentActivity() {
             }
         }
 
+        // Auto-expire the alarm after 30 min so an unanswered dose eventually stops
+        // ringing (and stops re-firing) instead of hanging around forever.
+        val expiry = Runnable { if (!isResolved) doSnooze(snoozeDefault) }
+        expiryRunnable = expiry
+        expiryHandler.postDelayed(expiry, 30 * 60_000L)
+
         setContent {
             AlarmScreen(
                 med = med,
@@ -112,12 +127,35 @@ class AlarmActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        // Background apps can't play alarm audio reliably, so stop ringing here, but
+        // re-fire the ring in 2 minutes while the dose is unresolved. Without this,
+        // pressing Home silently killed the alarm and the dose would expire unfired.
+        if (!isResolved) {
+            val container = PilloApp.get()?.container
+            if (container != null && medId > 0) {
+                container.scheduler.scheduleSnooze(
+                    medId,
+                    slotMillis,
+                    System.currentTimeMillis() + 2 * 60_000L,
+                )
+            }
+        }
         stopRinging()
         super.onStop()
     }
 
+    override fun onDestroy() {
+        expiryRunnable?.let { expiryHandler.removeCallbacks(it) }
+        expiryRunnable = null
+        stopRinging()
+        super.onDestroy()
+    }
+
     private fun complete(action: DoseAction, snoozeMinutes: Int?) {
         val container = PilloApp.get()?.container
+        if (isResolved) return
+        isResolved = true
+        expiryRunnable?.let { expiryHandler.removeCallbacks(it) }
         stopRinging()
         AlarmNotifier.cancel(this, medId)
         if (container != null) {

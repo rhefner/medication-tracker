@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -65,6 +66,7 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
     LaunchedEffect(saved) { if (saved) onDone() }
 
     var showTimePicker by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -298,12 +300,29 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
 
             if (medId > 0) {
                 TextButton(
-                    onClick = { vm.delete(onDone) },
+                    onClick = { pendingDelete = true },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (pendingDelete) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = false },
+            title = { Text("Delete ${form.name.ifBlank { "this medication" }}?") },
+            text = { Text("Its schedule and dose history will be removed.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = false
+                    vm.delete(onDone)
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = false }) { Text("Cancel") }
+            },
+        )
     }
 
     if (showTimePicker) {

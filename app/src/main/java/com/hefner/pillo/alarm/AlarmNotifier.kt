@@ -72,7 +72,9 @@ object AlarmNotifier {
             )
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setAutoCancel(true)
+            // Not auto-cancel and ongoing: swiping the notification must not silently
+            // kill the only re-fire path. It is dismissed via AlarmNotifier.cancel().
+            .setAutoCancel(false)
             .setOngoing(true)
             .setContentIntent(pi)
             .setFullScreenIntent(pi, true)

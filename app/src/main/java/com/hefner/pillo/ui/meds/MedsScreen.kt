@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -19,9 +20,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,6 +43,7 @@ fun MedsScreen(
     viewModel: MedsViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var pendingDelete by remember { mutableStateOf<MedRow?>(null) }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Medications") }) }) { padding ->
         LazyColumn(
@@ -106,7 +112,7 @@ fun MedsScreen(
                         if (!med.active) {
                             AssistChip(onClick = {}, label = { Text("Archived") })
                         }
-                        IconButton(onClick = { viewModel.delete(med.id) {} }) {
+                        IconButton(onClick = { pendingDelete = row }) {
                             Icon(
                                 Icons.Outlined.Delete,
                                 contentDescription = "Delete ${med.name}",
@@ -116,6 +122,24 @@ fun MedsScreen(
                     }
                 }
             }
+        }
+
+        val pending = pendingDelete
+        if (pending != null) {
+            AlertDialog(
+                onDismissRequest = { pendingDelete = null },
+                title = { Text("Delete ${pending.med.name}?") },
+                text = { Text("Its schedule and dose history will be removed.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pendingDelete = null
+                        viewModel.delete(pending.med.id) {}
+                    }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+                },
+            )
         }
     }
 }
