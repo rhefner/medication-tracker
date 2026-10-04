@@ -1,4 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Pillo</string>
+    <string name="widget_description">Next dose with quick Take</string>
+    <string name="widget_title">Pillo · next dose</string>
+    <string name="widget_no_doses">No upcoming doses</string>
+    <string name="widget_due">due %1$s</string>
+    <string name="widget_take">Take</string>
+    <string name="notification_action_take">Take</string>
+    <string name="notification_action_skip">Skip</string>
+    <string name="notification_title">Medication time: %1$s</string>
+    <string name="notification_title_snoozed">Still time for %1$s</string>
+    <string name="notification_tap_action">Tap to take, skip or snooze</string>
 </resources>

@@ -175,8 +175,9 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                     Column(Modifier.weight(1f)) {
                         Text("Auto-snooze during calls", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "If the alarm fires while you're on the phone, snooze instead of " +
-                                "interrupting the call.",
+                            "Works on older Android versions: from Android 12 the system " +
+                                "blocks call-state access for normal apps, so this can " +
+                                "no longer detect an ongoing call.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }

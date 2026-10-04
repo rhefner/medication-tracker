@@ -126,11 +126,14 @@ object AlarmNotifier {
         val sound = soundUri?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
         val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(if (snoozed) "Still time for ${med.name}" else "Medication time: ${med.name}")
-            .setContentText(dose.ifBlank { "Tap to take, skip or snooze" })
+            .setContentTitle(
+                if (snoozed) context.getString(R.string.notification_title_snoozed, med.name)
+                else context.getString(R.string.notification_title, med.name),
+            )
+            .setContentText(dose.ifBlank { context.getString(R.string.notification_tap_action) })
             .setStyle(
                 NotificationCompat.BigTextStyle()
-                    .bigText(dose.ifBlank { "Tap to take, skip or snooze" }),
+                    .bigText(dose.ifBlank { context.getString(R.string.notification_tap_action) }),
             )
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -163,8 +166,16 @@ object AlarmNotifier {
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                     )
                 }
-                builder.addAction(0, "Take", quick(DoseAction.TAKEN))
-                builder.addAction(0, "Skip", quick(DoseAction.SKIPPED))
+                builder.addAction(
+                    R.drawable.ic_launcher_foreground,
+                    context.getString(R.string.notification_action_take),
+                    quick(DoseAction.TAKEN),
+                )
+                builder.addAction(
+                    R.drawable.ic_launcher_foreground,
+                    context.getString(R.string.notification_action_skip),
+                    quick(DoseAction.SKIPPED),
+                )
                 notify(notifId(med.id), builder.build())
             }
         }

@@ -248,6 +248,10 @@ class AlarmActivity : ComponentActivity() {
     }
 
     @Suppress("DEPRECATION")
+    // NOTE: READ_PHONE_STATE was removed (iter15): since API 31 TelephonyManager.callState
+    // requires a privileged permission, so this throws SecurityException -> getOrDefault
+    // yields false and auto-snooze degrades to a no-op on modern Android instead of
+    // requesting a sensitive permission that could never work.
     private fun isInCall(): Boolean = runCatching {
         val tm = getSystemService(TelephonyManager::class.java) ?: return false
         tm.callState == TelephonyManager.CALL_STATE_OFFHOOK ||
