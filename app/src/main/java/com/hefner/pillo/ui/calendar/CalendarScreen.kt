@@ -25,6 +25,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumTopAppBar
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,8 +62,8 @@ private val monthFmt = DateTimeFormatter.ofPattern("MMMM yyyy")
 @Composable
 fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    // ux21 V4: app bar hides on scroll down, reappears on scroll up.
-    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
+    // ux24 Y1: pinned medium bar — collapses but never floats detached.
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
 
     // Snackbar feedback for slot actions (with Undo), mirroring HomeScreen.
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
@@ -81,7 +82,24 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
 
     Scaffold(
         snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
-        topBar = { TopAppBar(title = { Text("Schedule") }, scrollBehavior = scrollBehavior) },
+        topBar = {
+            // ux24 Y1: medium bar; subtitle is the visible month the screen shows.
+            MediumTopAppBar(
+                title = {
+                    Column {
+                        Text("Schedule")
+                        Text(
+                            state.month.format(monthFmt),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                },
+                scrollBehavior = scrollBehavior,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+            )
+        },
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -108,14 +126,15 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                 }
             }
 
-            // Weekday labels (Sunday-start)
+            // Weekday labels (Sunday-start) — ux24 Y2d: full names at 10sp so the
+            // column mapping is unambiguous (was S M T W T F S with doubled letters).
             item {
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    listOf("S", "M", "T", "W", "T", "F", "S").forEach { label ->
+                    listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat").forEach { label ->
                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                             Text(
                                 label,
-                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -123,7 +142,9 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                 }
             }
 
-            // Day grid
+            // Day grid — ux24 Y2: heat-tint under the number (primary alpha ramp on
+            // taken/total) instead of 3 truncated dots; today is a filled
+            // secondaryContainer disc, distinct from selected (primaryContainer) and empty.
             val rows = (state.leadingBlanks + state.days.size + 6) / 7
             items((0 until rows).toList()) { row ->
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -131,6 +152,9 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                         val idx = row * 7 + col - state.leadingBlanks
                         val day = if (idx in state.days.indices) state.days[idx] else null
                         val isToday = day?.date == state.today
+                        val heatAlpha = if (day != null && day.total > 0) {
+                            (0.55f * day.taken.toFloat() / day.total).coerceIn(0f, 0.55f)
+                        } else 0f
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -140,14 +164,16 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                                     if (day != null) {
                                         Modifier
                                             .background(
-                                                if (day.date == state.selected) MaterialTheme.colorScheme.primaryContainer
-                                                else Color.Transparent,
+                                                when {
+                                                    day.date == state.selected ->
+                                                        MaterialTheme.colorScheme.primaryContainer
+                                                    isToday ->
+                                                        MaterialTheme.colorScheme.secondaryContainer
+                                                    heatAlpha > 0f ->
+                                                        MaterialTheme.colorScheme.primary.copy(alpha = heatAlpha)
+                                                    else -> Color.Transparent
+                                                },
                                                 CircleShape,
-                                            )
-                                            .border(
-                                                width = if (isToday) 1.5.dp else 0.dp,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                shape = CircleShape,
                                             )
                                             .clickable { viewModel.select(day.date) }
                                     } else Modifier,
@@ -155,32 +181,12 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                             contentAlignment = Alignment.Center,
                         ) {
                             if (day != null) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        day.date.dayOfMonth.toString(),
-                                        fontSize = 13.sp,
-                                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                                        color = when {
-                                            day.total > 0 && day.taken >= day.total -> MaterialTheme.colorScheme.primary
-                                            else -> MaterialTheme.colorScheme.onSurface
-                                        },
-                                    )
-                                    if (day.total > 0) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            repeat(minOf(3, day.total)) { i ->
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(4.dp)
-                                                        .background(
-                                                            if (i < day.taken) MaterialTheme.colorScheme.primary
-                                                            else MaterialTheme.colorScheme.outline,
-                                                            CircleShape,
-                                                        ),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                                Text(
+                                    day.date.dayOfMonth.toString(),
+                                    fontSize = 13.sp,
+                                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
                             }
                         }
                     }

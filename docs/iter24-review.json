@@ -1,0 +1,26 @@
+[
+ {
+  "issue": "Every TopAppBar is a flat, small, single-line title — no large-title tier and no contextual subtitle on History/Calendar",
+  "severity": "medium",
+  "evidence": "HistoryScreen.kt:68 TopAppBar(title=Text(\"History\")), CalendarScreen.kt:84 (\"Schedule\"), SettingsScreen.kt:102, MedsScreen.kt:65 — all default small bars, no largeTitle anywhere; History/Calendar pass enterAlwaysScrollBehavior so the thin bar floats on scroll with no elevated containerColor. History already computes per-day data (HistoryViewModel streak/percent) yet the title stays bare \"History\".",
+  "fix": "~50 min: raise History+Calendar to MediumTopAppBar (collapsedTitleSize 22sp / expandedTitleSize 30sp) with a contextual subtitle line — History: \"Last 30 days · N doses\" from state.rows, Calendar: week/day counts — and switch those two to TopAppBarDefaults.pinnedScrollBehavior + containerColor=surface + contentColor=surfaceVariant so the floating bar can't float. Keep enterAlways on Home only if a later pass re-adds elevation."
+ },
+ {
+  "issue": "Calendar day cells are cramped and information-losing — 4dp dots silently truncate at 3 doses and today reads only as a thin ring",
+  "severity": "medium",
+  "evidence": "CalendarScreen.kt day grid: each cell is day number + up to three 4dp dots via repeat(minOf(3, day.total)) — a 4-dose day is pixel-identical to a 3-dose day; taken/pending differ only by primary-vs-outline dot colour; selected=primaryContainer disc, today=1.5dp primary border ring (easy to miss next to selection); weekday header \"S M T W T F S\" is ambiguous (T and S twice).",
+  "fix": "~45 min: drop the dots for a heat-tint under the number — a 4-step taken/total alpha ramp (outlineVariant→primary) — or a tiny \"5/6\" labelMedium counter for total>3; fill today's cell with a secondaryContainer disc + number so today ≠ selected ≠ empty; spell weekday labels Sun..Sat (10sp) so the column mapping is unambiguous."
+ },
+ {
+  "issue": "Streak is static text on both screens that show it — no flame, no count-up, no milestone personality (Home celebrates 🎉/🔥 as emoji text, History streak is inert)",
+  "severity": "low",
+  "evidence": "HomeScreen.kt summary card crams \"$shownPercent% · streak ${state.streak}d\" into one headlineSmall line (percent counts up via animateIntAsState, streak rides along flat); HistoryScreen.kt top card is \"Current streak\" + \"${state.streak} days\" static bold headlineSmall — no icon, no animation, no milestone state at 7/14/21 days.",
+  "fix": "~40 min: split the Home line into \"Adherence X%\" + its own \"🔥 Y-day streak\" pill (emoji matches the existing celebration vocabulary, or Icons.Filled.LocalFireDepartment if icons-extended is on the classpath); in the History streak card prefix the number with the same flame and wrap the int in animateIntAsState(tween(600)) like Home's percent; tint the card primaryContainer once streak>=7 so milestones read everywhere, not just via the Home toast."
+ },
+ {
+  "issue": "Nav is bottom-bar consistent (4 labeled tabs, hidden on edit) but Meds is a second-class screen reached through a top-bar text link and its own inconsistent fixed app bar",
+  "severity": "low",
+  "evidence": "PilloMainActivity.kt:105-124 NavigationBar has Today/Calendar/History/Settings with selected-state pairing and popUpTo on Home only; Meds is a full-screen peer with no tab, launched by a \"Meds\" TextButton in Home's TopAppBar actions (HomeScreen.kt ~143) while the bottom bar stays active under it; MedsScreen.kt:65 uses a fixed default-colored TopAppBar with no scrollBehavior while every scrollable screen nests scroll — so its bar floats and tints differently.",
+  "fix": "~45 min: either promote Meds to a 5th NavigationBarItem (Icons.AutoMirrored.Filled.ListAlt or pill icon; same popUpTo pattern; then demote Home's \"Meds\" link) or keep it a sub-route and restyle its bar to match the app — pinned scrollBehavior + containerColor=surface — and render \"Meds\" as a leading IconButton + title so the nav hierarchy reads as one system."
+ }
+]

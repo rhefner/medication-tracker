@@ -275,12 +275,23 @@ fun HomeScreen(
                             animationSpec = tween(800),
                             label = "adherencePercent",
                         )
+                        // ux24 Y3: streak gets its own flame pill with a 600ms count-up.
+                        val shownStreak by animateIntAsState(
+                            targetValue = state.streak,
+                            animationSpec = tween(600),
+                            label = "homeStreak",
+                        )
                         Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                            Text("Adherence", style = MaterialTheme.typography.labelMedium)
                             Text(
-                                "$shownPercent% · streak ${state.streak}d",
+                                "Adherence $shownPercent%",
                                 fontWeight = FontWeight.SemiBold,
                                 style = MaterialTheme.typography.headlineSmall,
+                                maxLines = 1,
+                            )
+                            Text(
+                                "🔥 ${shownStreak}-day streak",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
                             )
                         }
                         Spacer(Modifier.width(16.dp))

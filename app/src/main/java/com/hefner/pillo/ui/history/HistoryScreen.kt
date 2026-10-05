@@ -18,9 +18,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MediumTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -49,8 +53,8 @@ import com.hefner.pillo.ui.util.StatusBadge
 @Composable
 fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    // ux21 V4: app bar hides on scroll down, reappears on scroll up.
-    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
+    // ux24 Y1: pinned scroll — the medium bar collapses but can never float detached.
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
 
     // Snackbar feedback for undo (feedback only; Undo action stays inline per row).
     val snackbarHostState = remember { SnackbarHostState() }
@@ -65,7 +69,24 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = { TopAppBar(title = { Text("History") }, scrollBehavior = scrollBehavior) },
+        topBar = {
+            // ux24 Y1: medium bar with contextual subtitle, pinned (never floats detached).
+            MediumTopAppBar(
+                title = {
+                    Column {
+                        Text("History")
+                        Text(
+                            "${state.rows.size} doses · last 90 days",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                },
+                scrollBehavior = scrollBehavior,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+            )
+        },
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -77,10 +98,29 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
         ) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Card(modifier = Modifier.weight(1f)) {
+                    // ux24 Y3: flame + count-up streak, card tints primaryContainer at 7d+.
+                    val shownStreak by animateIntAsState(
+                        targetValue = state.streak,
+                        animationSpec = tween(600),
+                        label = "historyStreak",
+                    )
+                    Card(
+                        modifier = Modifier.weight(1f),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (state.streak >= 7) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                        ),
+                    ) {
                         Column(Modifier.padding(14.dp)) {
                             Text("Current streak", style = MaterialTheme.typography.labelMedium)
-                            Text("${state.streak} days", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            Text(
+                                "🔥 $shownStreak days",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
                     }
                     Card(modifier = Modifier.weight(1f)) {

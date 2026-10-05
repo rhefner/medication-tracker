@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material3.Icon
@@ -114,6 +115,14 @@ class PilloMainActivity : ComponentActivity() {
                             onClick = { nav.navigate("calendar") { launchSingleTop = true } },
                             icon = { Icon(Icons.Outlined.CalendarMonth, contentDescription = "Calendar") },
                             label = { Text("Calendar") },
+                        )
+                        NavigationBarItem(
+                            selected = route == "meds",
+                            onClick = { nav.navigate("meds") { launchSingleTop = true } },
+                            // ux24 Y4: Meds promoted to a 5th tab; pill icon (ListAlt is
+                            // already taken by History) — material-icons-extended is on the classpath.
+                            icon = { Icon(Icons.Filled.Medication, contentDescription = "Meds") },
+                            label = { Text("Meds") },
                         )
                         NavigationBarItem(
                             selected = route == "history",
