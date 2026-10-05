@@ -1,0 +1,26 @@
+[
+ {
+  "issue": "Welcome card flat \u2014 no icon, tint, or motion",
+  "severity": "high",
+  "evidence": "HomeScreen.kt L359-386: default-fill Card, plain text+buttons. Celebration card has primaryContainer tint+scaleIn+haptics; Calendar L209/Home L389 empty states have emoji. Top first-run moment reads as placeholder.",
+  "fix": "primaryContainer fill, leading icon 28-32dp, headlineSmall title, staggered fadeIn/slideIn entrance (like celebration card), Step 1-of-2 eyebrow, filled CTA+dismiss."
+ },
+ {
+  "issue": "Meds tab empty state = one grey sentence; no add affordance",
+  "severity": "high",
+  "evidence": "MedsScreen.kt L89: empty shows Text('No medications yet.') only \u2014 no emoji/title/subtitle pattern (Calendar+Home have one), no CTA/FAB; promoted peer tab dead-ends at 0 meds.",
+  "fix": "Empty Column (emoji 40sp, SemiBold title, filled Add button->onEditMed(0L), 0L=new) + MedsScreen FAB matching Home."
+ },
+ {
+  "issue": "Med rows break dose-row rhythm; no edit affordance",
+  "severity": "medium",
+  "evidence": "MedsScreen L98-153 vs Home DoseRow L437-493: 12dp gutter vs 10dp; 5 stacked texts vs two-line sub; Archived badge+Delete float ad-hoc (no action Row); tap-to-edit lacks pencil/chevron, card reads non-interactive; no SectionHeaders.",
+  "fix": "Match DoseRow: 10dp gutter, two-line sub, trailing Row{StatusBadge,Edit,Delete} in widthIn(132dp) slot like DoseActionsBlock, Active/Archived headers."
+ },
+ {
+  "issue": "Icon mix: outlined/filled + Default/AutoMirrored; no selected-state swap",
+  "severity": "medium",
+  "evidence": "PilloMainActivity L110-136: Outlined.CalendarMonth beside Filled Home/Medication/ListAlt/Settings (uneven); static icon when selected (M3 pairs outlined-off/filled-on). Content drift: Default.Warning/Edit (Home), Outlined.Delete (Meds), AutoMirrored KeyboardArrow (Calendar).",
+  "fix": "NavigationBarItem icon swaps Outlined->Filled on selection (all 5); unify content icon weight; AutoMirrored chevrons."
+ }
+]

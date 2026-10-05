@@ -30,7 +30,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -357,29 +359,60 @@ fun HomeScreen(
             if (state.groups.isEmpty() && !state.loading) {
                 item {
                     if (state.prnMeds.isEmpty() && !state.welcomeDismissed) {
-                        // First-run welcome: explain the flow and offer a clear CTA.
-                        androidx.compose.material3.Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 12.dp),
+                        // ux25 Z1: welcome card gets personality — primaryContainer wash,
+                        // leading pill icon, Step 1-of-2 eyebrow, and the celebration
+                        // card's entrance (scaleIn + slideInVertically, tween 320).
+                        var welcomeVisible by remember { mutableStateOf(false) }
+                        LaunchedEffect(Unit) { welcomeVisible = true }
+                        AnimatedVisibility(
+                            visible = welcomeVisible,
+                            enter = scaleIn(initialScale = 0.85f, animationSpec = tween(320)) +
+                                slideInVertically(tween(320)) { it / 2 },
                         ) {
-                            androidx.compose.foundation.layout.Column(
-                                modifier = Modifier.padding(16.dp),
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                ),
                             ) {
-                                Text("Welcome to Pillo", style = MaterialTheme.typography.titleMedium)
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    "Add a medication, pick a schedule, and we'll remind you " +
-                                        "with a full-screen alarm until you take it, skip it, or snooze it.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    androidx.compose.material3.Button(onClick = onAddMed) {
-                                        Text("Add your first medication")
-                                    }
-                                    TextButton(onClick = { viewModel.dismissWelcome() }) {
-                                        Text("Dismiss")
+                                Row(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        Icons.Default.Medication,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(end = 12.dp).size(28.dp),
+                                    )
+                                    Column {
+                                        Text(
+                                            "Step 1 of 2",
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                        Text(
+                                            "Welcome to Pillo",
+                                            style = MaterialTheme.typography.headlineSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            "Add a medication, pick a schedule, and we'll remind you " +
+                                                "with a full-screen alarm until you take it, skip it, or snooze it.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                        Spacer(Modifier.height(12.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(onClick = onAddMed) {
+                                                Text("Add your first medication")
+                                            }
+                                            TextButton(onClick = { viewModel.dismissWelcome() }) {
+                                                Text("Dismiss")
+                                            }
+                                        }
                                     }
                                 }
                             }

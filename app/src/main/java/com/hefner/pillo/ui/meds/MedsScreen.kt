@@ -6,14 +6,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,7 +46,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.ui.util.MedIcons
@@ -54,7 +65,7 @@ fun MedsScreen(
     // ux24 Y4: pinned scroll bar, matching the other scrollable screens.
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
 
-    // Snackbar feedback after delete (feedback only, no undo).
+    // Snackbar feedback after delete (feedback only, no undo this iteration).
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
         viewModel.snack.collect { event ->
@@ -76,6 +87,12 @@ fun MedsScreen(
                 ),
             )
         },
+        // ux25 Z2b: FAB mirrors Home's add affordance (0L = new med).
+        floatingActionButton = {
+            FloatingActionButton(onClick = { onEditMed(0L) }) {
+                Icon(Icons.Filled.Add, contentDescription = "Add medication")
+            }
+        },
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -86,74 +103,50 @@ fun MedsScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (state.rows.isEmpty() && !state.loading) {
-                item { Text("No medications yet.", modifier = Modifier.padding(vertical = 24.dp)) }
-            }
-            items(state.rows, key = { it.med.id }) { row ->
-                val med = row.med
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onEditMed(med.id) },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                // ux25 Z2a: empty state matches the Home/Calendar emoji pattern
+                // and gives the promoted tab a working add affordance.
+                item {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
                     ) {
-                        Icon(
-                            MedIcons.icon(med.iconKey),
-                            contentDescription = MedIcons.label(med.iconKey),
-                            tint = Color(med.colorArgb.toInt()).takeIf { c -> c.alpha > 0f }
-                                ?: MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(end = 12.dp),
+                        Text("💊", fontSize = 40.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "No medications yet",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                med.name + if (!med.active) " (archived)" else "",
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            val sub = listOf(med.strength, med.amount)
-                                .filter { it.isNotBlank() }
-                                .joinToString(" · ")
-                            if (sub.isNotBlank()) {
-                                Text(sub, style = MaterialTheme.typography.bodySmall)
-                            }
-                            Text(
-                                row.scheduleSummary,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (med.stockTrackingEnabled) {
-                                Text(
-                                    "Stock: ${med.stockCount} · refill at ${med.refillThreshold}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (med.stockCount <= med.refillThreshold) {
-                                        MaterialTheme.colorScheme.error
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
-                            }
-                            if (med.notes.isNotBlank()) {
-                                Text(
-                                    med.notes,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        if (!med.active) {
-                            StatusBadge("Archived", MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        IconButton(onClick = { pendingDelete = row }) {
-                            Icon(
-                                Icons.Outlined.Delete,
-                                contentDescription = "Delete ${med.name}",
-                                tint = MaterialTheme.colorScheme.error,
-                            )
+                        Text(
+                            "Add your first med to get started",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Button(onClick = { onEditMed(0L) }) {
+                            Text("Add medication")
                         }
                     }
                 }
             }
+            // ux25 Z3d: Active/Archived section headers (rows arrive active-first).
+            val activeRows = state.rows.filter { it.med.active }
+            val archivedRows = state.rows.filter { !it.med.active }
+            if (activeRows.isNotEmpty()) {
+                item(key = "hdr-active") { SectionHeader("Active") }
+                items(activeRows, key = { "active-${it.med.id}" }) { row ->
+                    MedRowCard(row = row, onEditMed = onEditMed, onDelete = { pendingDelete = row })
+                }
+            }
+            if (archivedRows.isNotEmpty()) {
+                item(key = "hdr-archived") { SectionHeader("Archived") }
+                items(archivedRows, key = { "archived-${it.med.id}" }) { row ->
+                    MedRowCard(row = row, onEditMed = onEditMed, onDelete = { pendingDelete = row })
+                }
+            }
+            item { Spacer(Modifier.height(12.dp)) }
         }
 
         val pending = pendingDelete
@@ -172,6 +165,87 @@ fun MedsScreen(
                     TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
                 },
             )
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 8.dp),
+    )
+}
+
+/**
+ * ux25 Z3: med rows now match the Home DoseRow rhythm — 10dp icon gutter,
+ * two-line body (name + condensed strength · amount · schedule), and a fixed
+ * 132dp-min trailing action slot so badge/Edit/Delete can't squeeze the name.
+ */
+@Composable
+private fun MedRowCard(
+    row: MedRow,
+    onEditMed: (Long) -> Unit,
+    onDelete: () -> Unit,
+) {
+    val med = row.med
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onEditMed(med.id) },
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                MedIcons.icon(med.iconKey),
+                contentDescription = MedIcons.label(med.iconKey),
+                tint = Color(med.colorArgb.toInt()).takeIf { c -> c.alpha > 0f }
+                    ?: MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(end = 10.dp),
+            )
+            Column(modifier = Modifier.weight(1f, fill = false)) {
+                Text(med.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val sub = listOfNotNull(med.strength, med.amount, row.scheduleSummary)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+                    .let { s ->
+                        if (med.stockTrackingEnabled) "$s · Stock ${med.stockCount}" else s
+                    }
+                if (sub.isNotBlank()) {
+                    Text(
+                        sub,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            // Trailing actions live in one fixed-min-width slot (like DoseActionsBlock)
+            // so the badge + icon buttons never push each other off-screen.
+            Row(
+                modifier = Modifier.widthIn(min = 132.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StatusBadge(
+                    if (med.active) "Active" else "Archived",
+                    if (med.active) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                IconButton(onClick = { onEditMed(med.id) }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.Edit, contentDescription = "Edit medication")
+                }
+                // ux25 Z4: Filled Delete for weight consistency with the nav bar icons.
+                IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete ${med.name}", tint = MaterialTheme.colorScheme.error)
+                }
+            }
         }
     }
 }

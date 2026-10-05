@@ -17,10 +17,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ListAlt
+import androidx.compose.material.icons.automirrored.outlined.ListAlt
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Medication
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -104,36 +109,68 @@ class PilloMainActivity : ComponentActivity() {
             bottomBar = {
                 if (showBar) {
                     NavigationBar {
+                        // ux25 Z4: M3 icon pair convention — outlined = unselected,
+                        // filled = selected. ListAlt uses its AutoMirrored pair.
+                        val homeSel = route == "home"
                         NavigationBarItem(
-                            selected = route == "home",
+                            selected = homeSel,
                             onClick = { nav.navigate("home") { launchSingleTop = true; popUpTo("home") { inclusive = true } } },
-                            icon = { Icon(Icons.Filled.Home, contentDescription = "Today") },
+                            icon = {
+                                Icon(
+                                    if (homeSel) Icons.Filled.Home else Icons.Outlined.Home,
+                                    contentDescription = "Today",
+                                )
+                            },
                             label = { Text("Today") },
                         )
+                        val calSel = route == "calendar"
                         NavigationBarItem(
-                            selected = route == "calendar",
+                            selected = calSel,
                             onClick = { nav.navigate("calendar") { launchSingleTop = true } },
-                            icon = { Icon(Icons.Outlined.CalendarMonth, contentDescription = "Calendar") },
+                            icon = {
+                                Icon(
+                                    if (calSel) Icons.Filled.CalendarMonth else Icons.Outlined.CalendarMonth,
+                                    contentDescription = "Calendar",
+                                )
+                            },
                             label = { Text("Calendar") },
                         )
+                        val medsSel = route == "meds"
                         NavigationBarItem(
-                            selected = route == "meds",
+                            selected = medsSel,
                             onClick = { nav.navigate("meds") { launchSingleTop = true } },
                             // ux24 Y4: Meds promoted to a 5th tab; pill icon (ListAlt is
                             // already taken by History) — material-icons-extended is on the classpath.
-                            icon = { Icon(Icons.Filled.Medication, contentDescription = "Meds") },
+                            icon = {
+                                Icon(
+                                    if (medsSel) Icons.Filled.Medication else Icons.Outlined.Medication,
+                                    contentDescription = "Meds",
+                                )
+                            },
                             label = { Text("Meds") },
                         )
+                        val histSel = route == "history"
                         NavigationBarItem(
-                            selected = route == "history",
+                            selected = histSel,
                             onClick = { nav.navigate("history") { launchSingleTop = true } },
-                            icon = { Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = "History") },
+                            icon = {
+                                Icon(
+                                    if (histSel) Icons.AutoMirrored.Filled.ListAlt else Icons.AutoMirrored.Outlined.ListAlt,
+                                    contentDescription = "History",
+                                )
+                            },
                             label = { Text("History") },
                         )
+                        val setSel = route == "settings"
                         NavigationBarItem(
-                            selected = route == "settings",
+                            selected = setSel,
                             onClick = { nav.navigate("settings") { launchSingleTop = true } },
-                            icon = { Icon(Icons.Filled.Settings, contentDescription = "Settings") },
+                            icon = {
+                                Icon(
+                                    if (setSel) Icons.Filled.Settings else Icons.Outlined.Settings,
+                                    contentDescription = "Settings",
+                                )
+                            },
                             label = { Text("Settings") },
                         )
                     }
