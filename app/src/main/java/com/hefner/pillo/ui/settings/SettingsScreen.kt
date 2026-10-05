@@ -8,8 +8,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -30,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -106,7 +110,8 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // ---- Appearance ----
+            // ux23 X2a: section headers above the card groups (labelMedium SemiBold).
+            SectionHeader("Appearance")
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Theme", style = MaterialTheme.typography.titleSmall)
@@ -116,6 +121,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                                 selected = settings.themeMode == mode,
                                 onClick = { viewModel.setThemeMode(mode) },
                                 label = { Text(SettingsStore.THEME_LABELS.getValue(mode)) },
+                                modifier = Modifier.heightIn(min = 48.dp),
                             )
                         }
                     }
@@ -126,6 +132,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                                 selected = settings.clock24h == h24,
                                 onClick = { viewModel.setClock24h(h24) },
                                 label = { Text(SettingsStore.CLOCK_LABELS.getValue(h24)) },
+                                modifier = Modifier.heightIn(min = 48.dp),
                             )
                         }
                     }
@@ -154,7 +161,8 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                 }
             }
 
-            // ---- Alarm ----
+            Spacer(Modifier.height(2.dp))
+            SectionHeader("Reminders")
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Default snooze", style = MaterialTheme.typography.titleSmall)
@@ -164,15 +172,20 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                                 selected = settings.snoozeDefaultMinutes == minutes,
                                 onClick = { viewModel.setSnoozeDefault(minutes) },
                                 label = { Text("$minutes min") },
+                                modifier = Modifier.heightIn(min = 48.dp),
                             )
                         }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
+                    // ux23 X2b: was a dead one-child Row — now a proper label +
+                    // current-value row (title above, value underneath).
+                    Column {
                         Text("Alarm sound", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            settings.alarmSoundUri.substringAfterLast('/')
+                                .ifBlank { "System default alarm sound" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { pickAlarmSound() }) { Text("Choose…") }
@@ -180,17 +193,10 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                             TextButton(onClick = { viewModel.setAlarmSoundUri("") }) { Text("System default") }
                         }
                     }
-                    if (settings.alarmSoundUri.isNotBlank()) {
-                        Text(
-                            "Custom sound selected",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
                 }
             }
 
-            // ---- Behavior ----
+            SectionHeader("Behavior")
             Card(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.padding(14.dp),
@@ -211,12 +217,17 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                     )
                 }
             }
-            // Data export/import (Pillo parity: backup without accounts/cloud).
-            TextButton(onClick = {
-                exportCsv.launch("pillo-export-${System.currentTimeMillis()}.csv")
-            }) { Text("Export data (CSV)") }
-            TextButton(onClick = { importCsv.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain")) }) {
-                Text("Import data (CSV)")
+            SectionHeader("Data")
+            // ux23 X2a: Data actions get their own card under the Data header.
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = {
+                        exportCsv.launch("pillo-export-${System.currentTimeMillis()}.csv")
+                    }) { Text("Export data (CSV)") }
+                    TextButton(onClick = { importCsv.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain")) }) {
+                        Text("Import data (CSV)")
+                    }
+                }
             }
 
             Text(
@@ -225,4 +236,16 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
             )
         }
     }
+}
+
+/** ux23 X2a: section header above each settings card group. */
+@Composable
+private fun SectionHeader(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 4.dp),
+    )
 }

@@ -23,10 +23,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -34,10 +36,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -138,6 +140,7 @@ class AlarmActivity : ComponentActivity() {
                     med = med,
                     slotMillis = slotMillis,
                     clock24h = clock24h,
+                    snoozeDefault = snoozeDefault,
                     onTaken = { complete(DoseAction.TAKEN, snoozeMinutes = null) },
                     onSkip = { complete(DoseAction.SKIPPED, snoozeMinutes = null) },
                     onSnooze = { minutes -> complete(DoseAction.SNOOZED, snoozeMinutes = minutes) },
@@ -273,6 +276,7 @@ private fun AlarmScreen(
     med: Medication?,
     slotMillis: Long,
     clock24h: Boolean,
+    snoozeDefault: Int,
     onTaken: () -> Unit,
     onSkip: () -> Unit,
     onSnooze: (Int) -> Unit,
@@ -375,19 +379,72 @@ private fun AlarmScreen(
             Spacer(Modifier.height(20.dp))
             Text("Snooze for…", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp)
             Spacer(Modifier.height(8.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            // ux23 X4: the pills read as controls now — filled pills (secondaryContainer;
+            // primaryContainer + SemiBold for the snoozeDefault preset) that can't be
+            // confused with the outline Skip button above, wrapped in a Box whose 24dp
+            // edge fades hint that the 30/60 durations scroll off-screen on ~360dp.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp),
             ) {
-                SnoozeOptions.forEach { minutes ->
-                    FilterChip(
-                        selected = false,
-                        onClick = { onSnooze(minutes) },
-                        label = { Text("$minutes min") },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(horizontal = 8.dp)
+                        .horizontalScroll(rememberScrollState()),
+                ) {
+                    SnoozeOptions.forEach { minutes ->
+                        val isDefault = minutes == snoozeDefault
+                        Surface(
+                            onClick = { onSnooze(minutes) },
+                            shape = CircleShape,
+                            color = if (isDefault) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = if (isDefault) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                "$minutes min",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                            )
+                        }
+                    }
                 }
+                // Edge fades: transparent -> surfaceVariant, 24dp, at each edge.
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .width(24.dp)
+                        .fillMaxHeight()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color.Transparent, MaterialTheme.colorScheme.surfaceVariant),
+                            ),
+                        ),
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .width(24.dp)
+                        .fillMaxHeight()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(MaterialTheme.colorScheme.surfaceVariant, Color.Transparent),
+                            ),
+                        ),
+                )
             }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Default ${snoozeDefault} min · change in Settings",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+            )
         }
     }
 }

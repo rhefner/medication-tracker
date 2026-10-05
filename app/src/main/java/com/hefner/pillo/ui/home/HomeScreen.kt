@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -189,17 +190,32 @@ fun HomeScreen(
             }
             if (state.refillMeds.isNotEmpty()) {
                 items(state.refillMeds, key = { "refill-${it.id}" }) { med ->
+                    // ux23 X3c: quieter refill card — surfaceVariant wash + warning
+                    // icon instead of a full errorContainer fill.
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onEditMed(med.id) },
                     ) {
-                        Text(
-                            "Refill ${med.name}: ${med.stockCount} left (refill at ${med.refillThreshold})",
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(12.dp),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(end = 10.dp),
+                            )
+                            Text(
+                                "Refill ${med.name}: ${med.stockCount} left (refill at ${med.refillThreshold})",
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                     }
                 }
             }
@@ -275,13 +291,22 @@ fun HomeScreen(
             if (state.prnMeds.isNotEmpty()) {
                 item { SectionHeader("As-needed") }
                 items(state.prnMeds, key = { "prn-${it.id}" }) { med ->
+                    // ux23 X3a/b: PRN cards match the dose-row rhythm — leading tinted
+                    // icon, 'PRN' badge, 10dp vertical padding.
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Icon(
+                                MedIcons.icon(med.iconKey),
+                                contentDescription = MedIcons.label(med.iconKey),
+                                tint = Color(med.colorArgb.toInt()).takeIf { c -> c.alpha > 0f }
+                                    ?: MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(end = 10.dp),
+                            )
                             Column(modifier = Modifier.weight(1f, fill = false)) {
                                 Text(med.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 if (med.strength.isNotBlank()) {
@@ -292,6 +317,7 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                StatusBadge("PRN", MaterialTheme.colorScheme.outline)
                                 TextButton(
                                     onClick = { viewModel.takePrn(med) },
                                     modifier = Modifier.heightIn(min = 48.dp),

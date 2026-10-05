@@ -8,13 +8,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -23,8 +23,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -56,6 +59,12 @@ import com.hefner.pillo.ui.util.MedIcons
 import com.hefner.pillo.ui.util.TimeFmt
 import java.time.DayOfWeek
 import java.time.LocalTime
+
+/** saveError messages that belong to a specific field, so the inline error renders there. */
+private val FieldErrorMessages = setOf(
+    "Name is required", "Invalid amount", "Invalid interval length",
+    "Invalid stock count", "Invalid refill threshold", "Pick at least one day",
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,6 +106,12 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
                     .padding(top = 8.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
+                // ux23 X1: a saveError that names no field still shows here, above Save,
+                // in the same inline style (field-mapped errors render under their field).
+                val bottomError = vm.saveError
+                if (bottomError != null && bottomError !in FieldErrorMessages) {
+                    InlineErrorRow(bottomError)
+                }
                 Button(
                     onClick = { vm.save() },
                     // Always enabled while loaded: a blocked Save must explain itself,
@@ -120,6 +135,7 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
             ) { CircularProgressIndicator() }
             return@Scaffold
         }
+        val err = vm.saveError
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -128,229 +144,204 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (vm.saveError != null) {
-                Text(
-                    vm.saveError.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            OutlinedTextField(
-                value = form.name,
-                onValueChange = { v -> vm.update { it.copy(name = v) } },
-                label = { Text("Name *") },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            // ux23 X1a: fields group into section cards instead of one flat 12dp column.
+            SectionCard("Medication") {
                 OutlinedTextField(
-                    value = form.strength,
-                    onValueChange = { v -> vm.update { it.copy(strength = v) } },
-                    label = { Text("Strength (e.g. 10 mg)") },
-                    modifier = Modifier.weight(1f),
+                    value = form.name,
+                    onValueChange = { v -> vm.update { it.copy(name = v) } },
+                    label = { Text("Name *") },
+                    modifier = Modifier.fillMaxWidth(),
+                    isError = err == "Name is required",
                 )
-                OutlinedTextField(
-                    value = form.amountText,
-                    onValueChange = { v -> vm.update { it.copy(amountText = v) } },
-                    label = { Text("Dose amount") },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            OutlinedTextField(
-                value = form.notes,
-                onValueChange = { v -> vm.update { it.copy(notes = v) } },
-                label = { Text("Notes") },
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 2,
-            )
-
-            Text("Color", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MedEditViewModel.PilloColors.forEachIndexed { idx, argb ->
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .background(Color(argb), CircleShape)
-                            .border(
-                                width = if (form.colorIdx == idx) 3.dp else 0.dp,
-                                color = MaterialTheme.colorScheme.primary,
-                                shape = CircleShape,
-                            )
-                            .clickable { vm.update { it.copy(colorIdx = idx) } },
-                    )
-                }
-            }
-
-            Text("Icon", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MedIcons.ALL.take(5).forEach { entry ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .background(
-                                    if (form.iconKey == entry.key) MaterialTheme.colorScheme.primaryContainer
-                                    else Color.Transparent,
-                                    CircleShape,
-                                )
-                                .clickable { vm.update { it.copy(iconKey = entry.key) } },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                entry.icon,
-                                contentDescription = entry.label,
-                                tint = if (form.iconKey == entry.key) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Text(entry.label, style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MedIcons.ALL.drop(5).forEach { entry ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .background(
-                                    if (form.iconKey == entry.key) MaterialTheme.colorScheme.primaryContainer
-                                    else Color.Transparent,
-                                    CircleShape,
-                                )
-                                .clickable { vm.update { it.copy(iconKey = entry.key) } },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                entry.icon,
-                                contentDescription = entry.label,
-                                tint = if (form.iconKey == entry.key) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Text(entry.label, style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-
-            Text("Schedule", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ScheduleType.entries.forEach { type ->
-                    FilterChip(
-                        selected = form.scheduleType == type,
-                        onClick = { vm.update { it.copy(scheduleType = type) } },
-                        label = { Text(type.name.lowercase().replaceFirstChar { it.uppercase() }) },
-                    )
-                }
-            }
-
-            when (form.scheduleType) {
-                ScheduleType.PRN -> Text(
-                    "As-needed: no alarms; you log doses manually from Today.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                else -> {
-                    Text("Reminder times", style = MaterialTheme.typography.titleSmall)
-                    form.times.sorted().forEach { t ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(TimeFmt.format(t, settings.clock24h), fontWeight = FontWeight.Medium)
-                            TextButton(onClick = {
-                                vm.update { it.copy(times = it.times - t) }
-                            }) { Text("Remove") }
-                        }
-                    }
-                    TextButton(onClick = { showTimePicker = true }) { Text("+ Add time") }
-                    if (form.scheduleType == ScheduleType.WEEKLY) {
-                        Text(
-                            "Days of week",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = if (form.days.isEmpty()) MaterialTheme.colorScheme.error else androidx.compose.material3.LocalContentColor.current,
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
-                        ) {
-                            DayOfWeek.entries.forEach { d ->
-                                FilterChip(
-                                    selected = d in form.days,
-                                    onClick = {
-                                        vm.update {
-                                            it.copy(
-                                                days = if (d in it.days) it.days - d else it.days + d,
-                                            )
-                                        }
-                                    },
-                                    label = { Text(d.name.take(3)) },
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                )
-                            }
-                        }
-                        if (form.days.isEmpty()) {
-                            Text(
-                                "Pick at least one day",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                    }
-                    if (form.scheduleType == ScheduleType.INTERVAL) {
-                        Text("Repeat every N days (starting today)", style = MaterialTheme.typography.titleSmall)
-                        OutlinedTextField(
-                            value = form.daysText,
-                            onValueChange = { v -> vm.update { it.copy(daysText = v) } },
-                            label = { Text("Days") },
-                            modifier = Modifier.width(140.dp),
-                        )
-                    }
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Track pill stock", style = MaterialTheme.typography.titleSmall)
-                Switch(
-                    checked = form.stockEnabled,
-                    onCheckedChange = { v -> vm.update { it.copy(stockEnabled = v) } },
-                )
-            }
-            if (form.stockEnabled) {
+                if (err == "Name is required") InlineErrorRow(err)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
-                        value = form.stockText,
-                        onValueChange = { v -> vm.update { it.copy(stockText = v) } },
-                        label = { Text("Units left") },
+                        value = form.strength,
+                        onValueChange = { v -> vm.update { it.copy(strength = v) } },
+                        label = { Text("Strength (e.g. 10 mg)") },
                         modifier = Modifier.weight(1f),
                     )
                     OutlinedTextField(
-                        value = form.thresholdText,
-                        onValueChange = { v -> vm.update { it.copy(thresholdText = v) } },
-                        label = { Text("Refill at") },
+                        value = form.amountText,
+                        onValueChange = { v -> vm.update { it.copy(amountText = v) } },
+                        label = { Text("Dose amount") },
                         modifier = Modifier.weight(1f),
+                        isError = err == "Invalid amount",
                     )
+                }
+                if (err == "Invalid amount") InlineErrorRow(err)
+                OutlinedTextField(
+                    value = form.notes,
+                    onValueChange = { v -> vm.update { it.copy(notes = v) } },
+                    label = { Text("Notes") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                )
+
+                Text("Color", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MedEditViewModel.PilloColors.forEachIndexed { idx, argb ->
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(Color(argb), CircleShape)
+                                .border(
+                                    width = if (form.colorIdx == idx) 3.dp else 0.dp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    shape = CircleShape,
+                                )
+                                .clickable { vm.update { it.copy(colorIdx = idx) } },
+                        )
+                    }
+                }
+
+                Text("Icon", style = MaterialTheme.typography.titleSmall)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MedIcons.ALL.take(5).forEach { entry ->
+                            IconEntry(
+                                entry = entry,
+                                selected = form.iconKey == entry.key,
+                                onSelect = { vm.update { it.copy(iconKey = entry.key) } },
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MedIcons.ALL.drop(5).forEach { entry ->
+                            IconEntry(
+                                entry = entry,
+                                selected = form.iconKey == entry.key,
+                                onSelect = { vm.update { it.copy(iconKey = entry.key) } },
+                            )
+                        }
+                    }
                 }
             }
 
-            if (medId > 0) {
+            SectionCard("Schedule") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ScheduleType.entries.forEach { type ->
+                        FilterChip(
+                            selected = form.scheduleType == type,
+                            onClick = { vm.update { it.copy(scheduleType = type) } },
+                            label = { Text(type.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+                }
+
+                when (form.scheduleType) {
+                    ScheduleType.PRN -> Text(
+                        "As-needed: no alarms; you log doses manually from Today.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    else -> {
+                        Text("Reminder times", style = MaterialTheme.typography.titleSmall)
+                        form.times.sorted().forEach { t ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(TimeFmt.format(t, settings.clock24h), fontWeight = FontWeight.Medium)
+                                TextButton(onClick = {
+                                    vm.update { it.copy(times = it.times - t) }
+                                }) { Text("Remove") }
+                            }
+                        }
+                        TextButton(onClick = { showTimePicker = true }) { Text("+ Add time") }
+                        if (form.scheduleType == ScheduleType.WEEKLY) {
+                            // ux23 X1b: the label stays neutral; the empty-days error uses
+                            // the one inline style (icon + error text) under the chips.
+                            Text(
+                                "Days of week",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            ) {
+                                DayOfWeek.entries.forEach { d ->
+                                    FilterChip(
+                                        selected = d in form.days,
+                                        onClick = {
+                                            vm.update {
+                                                it.copy(
+                                                    days = if (d in it.days) it.days - d else it.days + d,
+                                                )
+                                            }
+                                        },
+                                        label = { Text(d.name.take(3)) },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    )
+                                }
+                            }
+                            if (form.days.isEmpty()) InlineErrorRow("Pick at least one day")
+                        }
+                        if (form.scheduleType == ScheduleType.INTERVAL) {
+                            Text("Repeat every N days (starting today)", style = MaterialTheme.typography.titleSmall)
+                            OutlinedTextField(
+                                value = form.daysText,
+                                onValueChange = { v -> vm.update { it.copy(daysText = v) } },
+                                label = { Text("Days") },
+                                modifier = Modifier.width(140.dp),
+                                isError = err == "Invalid interval length",
+                            )
+                            if (err == "Invalid interval length") InlineErrorRow(err)
+                        }
+                    }
+                }
+
+                if (medId > 0) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Active", style = MaterialTheme.typography.titleSmall)
+                        Switch(
+                            checked = form.active,
+                            onCheckedChange = { v -> vm.update { it.copy(active = v) } },
+                        )
+                    }
+                }
+            }
+
+            SectionCard("Supply") {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Active", style = MaterialTheme.typography.titleSmall)
+                    Text("Track pill stock", style = MaterialTheme.typography.titleSmall)
                     Switch(
-                        checked = form.active,
-                        onCheckedChange = { v -> vm.update { it.copy(active = v) } },
+                        checked = form.stockEnabled,
+                        onCheckedChange = { v -> vm.update { it.copy(stockEnabled = v) } },
                     )
                 }
+                if (form.stockEnabled) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = form.stockText,
+                            onValueChange = { v -> vm.update { it.copy(stockText = v) } },
+                            label = { Text("Units left") },
+                            modifier = Modifier.weight(1f),
+                            isError = err == "Invalid stock count",
+                        )
+                        OutlinedTextField(
+                            value = form.thresholdText,
+                            onValueChange = { v -> vm.update { it.copy(thresholdText = v) } },
+                            label = { Text("Refill at") },
+                            modifier = Modifier.weight(1f),
+                            isError = err == "Invalid refill threshold",
+                        )
+                    }
+                    if (err != null && (err == "Invalid stock count" || err == "Invalid refill threshold")) {
+                        InlineErrorRow(err)
+                    }
+                }
             }
-
-            Spacer(Modifier.height(8.dp))
         }
     }
 
@@ -401,6 +392,69 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Cancel") } },
             text = { TimePicker(state = pickerState) },
+        )
+    }
+}
+
+/** One card-wrapped editor section with a small bold header (ux23 X1a). */
+@Composable
+private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content,
+        )
+    }
+}
+
+/** One icon swatch cell (was duplicated twice inline, ux23 X1a dedupe). */
+@Composable
+private fun IconEntry(
+    entry: MedIcons.Entry,
+    selected: Boolean,
+    onSelect: () -> Unit,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .background(
+                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else Color.Transparent,
+                    CircleShape,
+                )
+                .clickable(onClick = onSelect),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                entry.icon,
+                contentDescription = entry.label,
+                tint = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(entry.label, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+/** ux23 X1b: the single error style — warning icon + error text, error-coloured. */
+@Composable
+private fun InlineErrorRow(text: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            Icons.Default.ErrorOutline,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
         )
     }
 }
