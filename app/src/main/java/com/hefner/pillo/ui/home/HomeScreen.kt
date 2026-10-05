@@ -139,6 +139,17 @@ fun HomeScreen(
         }
     }
 
+    // ux31 F1b: battery-optimization warning. One PowerManager read per composition
+    // scope; banner sits under the summary card and can be dismissed permanently
+    // (persisted via HomeViewModel.dismissBatteryOpt).
+    val homeContext = androidx.compose.ui.platform.LocalContext.current
+    val batteryOptExempt = remember {
+        val pm = homeContext.getSystemService(android.content.Context.POWER_SERVICE)
+            as? android.os.PowerManager
+        runCatching { pm?.isIgnoringBatteryOptimizations(homeContext.packageName) == true }
+            .getOrDefault(false)
+    }
+
     Scaffold(
         snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
         topBar = {
@@ -290,9 +301,21 @@ fun HomeScreen(
                     leading = {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Next alarm", style = MaterialTheme.typography.labelMedium)
+                            // ux31 F3a/b: empty state demoted (was SemiBold like an
+                            // armed alarm); armed label (VM) now carries the
+                            // "Due in 45m · 2:15 PM" countdown + clock time.
                             Text(
                                 state.nextLabel ?: "None scheduled",
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = if (state.nextLabel != null) {
+                                    FontWeight.SemiBold
+                                } else {
+                                    FontWeight.Normal
+                                },
+                                color = if (state.nextLabel != null) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -301,6 +324,57 @@ fun HomeScreen(
                     },
                     ring = { TodayProgressRing(state) },
                 )
+            }
+            // ux31 F1b: battery-optimization warning banner — one line of guidance
+            // with a direct route to the system exemption dialog, dismissible
+            // permanently (persisted) so it can't nag on OEMs without the feature.
+            if (!batteryOptExempt && !state.batteryOptDismissed) {
+                item(key = "battery-opt") {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(end = 10.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f, fill = false)) {
+                                Text(
+                                    "Alarms may be blocked",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    "Battery optimization can delay medication alarms. Tap to allow.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    val intent = android.content.Intent(
+                                        android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                        android.net.Uri.fromParts("package", homeContext.packageName, null),
+                                    ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                    runCatching { homeContext.startActivity(intent) }
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text("Allow") }
+                            TextButton(
+                                onClick = { viewModel.dismissBatteryOpt() },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text("Dismiss") }
+                        }
+                    }
+                }
             }
             if (state.prnMeds.isNotEmpty()) {
                 item { SectionHeader("As-needed") }

@@ -31,6 +31,8 @@ class SettingsStore(@Suppress("unused") private val dao: PilloDao, private val c
         val alarmSoundUri: String = "",
         /** True once the user dismissed the first-run welcome card on Home. */
         val welcomeDismissed: Boolean = false,
+        /** ux31 F1b: True once the user dismissed the battery-optimization warning banner. */
+        val batteryOptDismissed: Boolean = false,
     )
 
     private val _state = MutableStateFlow(Snapshot())
@@ -50,6 +52,7 @@ class SettingsStore(@Suppress("unused") private val dao: PilloDao, private val c
     private val KEY_SOUND = stringPreferencesKey("alarm_sound_uri")
     private val KEY_WELCOME = booleanPreferencesKey("welcome_dismissed")
     private val KEY_DYNAMIC = booleanPreferencesKey("dynamic_color")
+    private val KEY_BATTERY_DISMISSED = booleanPreferencesKey("battery_opt_dismissed")
 
     /** Loads persisted values into memory. Call once at app start. */
     suspend fun refresh() {
@@ -66,6 +69,7 @@ class SettingsStore(@Suppress("unused") private val dao: PilloDao, private val c
             dynamicColor = prefs[KEY_DYNAMIC] ?: false,
             alarmSoundUri = sound,
             welcomeDismissed = prefs[KEY_WELCOME] ?: false,
+            batteryOptDismissed = prefs[KEY_BATTERY_DISMISSED] ?: false,
         )
     }
 
@@ -130,6 +134,11 @@ class SettingsStore(@Suppress("unused") private val dao: PilloDao, private val c
 
     suspend fun setWelcomeDismissed(dismissed: Boolean) {
         store.edit { it[KEY_WELCOME] = dismissed }
+        refresh()
+    }
+
+    suspend fun setBatteryOptDismissed(dismissed: Boolean) {
+        store.edit { it[KEY_BATTERY_DISMISSED] = dismissed }
         refresh()
     }
 

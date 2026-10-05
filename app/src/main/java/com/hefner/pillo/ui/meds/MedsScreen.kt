@@ -16,8 +16,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -26,6 +28,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -40,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +67,16 @@ fun MedsScreen(
     var pendingDelete by remember { mutableStateOf<MedRow?>(null) }
     // ux24 Y4: pinned scroll bar, matching the other scrollable screens.
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    // ux31 F4: find-one-med search. Filters Active + Archived by name/strength/
+    // amount; the section headers recompute over the filtered subset.
+    var search by rememberSaveable { mutableStateOf("") }
+    val query = search.trim()
+    val visibleRows = state.rows.filter { row ->
+        query.isEmpty() ||
+            row.med.name.contains(query, ignoreCase = true) ||
+            row.med.strength.contains(query, ignoreCase = true) ||
+            row.med.amount.contains(query, ignoreCase = true)
+    }
 
     // Snackbar feedback after delete (feedback only, no undo this iteration).
     val snackbarHostState = remember { SnackbarHostState() }
@@ -78,13 +92,35 @@ fun MedsScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = { Text("Medications") },
-                scrollBehavior = scrollBehavior,
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
-            )
+            Column {
+                TopAppBar(
+                    title = { Text("Medications") },
+                    scrollBehavior = scrollBehavior,
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ),
+                )
+                // ux31 F4: pinned search row under the app bar (30+ med lists).
+                if (state.rows.isNotEmpty()) {
+                    OutlinedTextField(
+                        value = search,
+                        onValueChange = { search = it },
+                        placeholder = { Text("Search medications") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (search.isNotEmpty()) {
+                                IconButton(onClick = { search = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                    )
+                }
+            }
         },
         // ux25 Z2b: FAB mirrors Home's add affordance (0L = new med).
         floatingActionButton = {
@@ -131,8 +167,33 @@ fun MedsScreen(
                 }
             }
             // ux25 Z3d: Active/Archived section headers (rows arrive active-first).
-            val activeRows = state.rows.filter { it.med.active }
-            val archivedRows = state.rows.filter { !it.med.active }
+            // ux31 F4: sections recompute over the search-filtered subset; a query
+            // that hides everything gets an honest empty state.
+            if (query.isNotEmpty() && visibleRows.isEmpty()) {
+                item(key = "no-matches") {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                    ) {
+                        Text("🔍", fontSize = 40.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "No matches for \"$query\"",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "Clear the search to see all medications.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            val activeRows = visibleRows.filter { it.med.active }
+            val archivedRows = visibleRows.filter { !it.med.active }
             if (activeRows.isNotEmpty()) {
                 item(key = "hdr-active") { SectionHeader("Active") }
                 items(activeRows, key = { "active-${it.med.id}" }) { row ->

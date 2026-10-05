@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Upload
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +63,36 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                 ?.getParcelableExtra<android.net.Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
             viewModel.setAlarmSoundUri(uri?.toString() ?: "")
         }
+    }
+
+    // ux31 F2: in-app preview of the chosen alarm sound (pick was blind before).
+    // Empty setting = system default: preview falls back to the default alarm URI.
+    val previewUriString = settings.alarmSoundUri.takeIf { it.isNotBlank() }
+        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)?.toString()
+    val previewRingtone = remember(previewUriString) {
+        previewUriString?.let {
+            runCatching { RingtoneManager.getRingtone(context, android.net.Uri.parse(it)) }.getOrNull()
+        }
+    }
+    var previewPlaying by remember(previewUriString) { mutableStateOf(false) }
+    // ux31 F2: auto-stop safety — if the user leaves the screen mid-preview (or
+    // never taps Stop), stop after 10s and on dispose. No public "playback done"
+    // callback exists below API 28, so a bounded preview window is the honest fix.
+    val previewScope = androidx.compose.runtime.rememberCoroutineScope()
+    var previewJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    DisposableEffect(previewUriString) {
+        onDispose {
+            previewJob?.cancel()
+            runCatching { previewRingtone?.stop() }
+        }
+    }
+
+    // ux31 F1a: battery-optimization state (aggressive OEM killers silently kill alarms).
+    val batteryOptExempt = remember {
+        val pm = context.getSystemService(android.content.Context.POWER_SERVICE)
+            as? android.os.PowerManager
+        runCatching { pm?.isIgnoringBatteryOptimizations(context.packageName) == true }
+            .getOrDefault(false)
     }
 
     fun pickAlarmSound() {
@@ -206,6 +237,52 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                         if (settings.alarmSoundUri.isNotBlank()) {
                             TextButton(onClick = { viewModel.setAlarmSoundUri("") }) { Text("System default") }
                         }
+                        // ux31 F2: audition the tone before you commit to it.
+                        if (previewRingtone != null) {
+                            TextButton(onClick = {
+                                val r = previewRingtone
+                                if (r != null) {
+                                    previewJob?.cancel()
+                                    if (previewPlaying) {
+                                        runCatching { r.stop() }
+                                        previewPlaying = false
+                                    } else {
+                                        runCatching { r.play() }
+                                        previewPlaying = true
+                                        previewJob = previewScope.launch {
+                                            kotlinx.coroutines.delay(10_000)
+                                            runCatching { r.stop() }
+                                            previewPlaying = false
+                                        }
+                                    }
+                                }
+                            }) { Text(if (previewPlaying) "Stop" else "Preview") }
+                        }
+                    }
+
+                    // ux31 F1a: battery-optimization row — deep-link into the system
+                    // exemption dialog on OEMs whose battery killer delays alarm alarms.
+                    Column {
+                        Text("Battery optimization", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Allow alarms to fire reliably on aggressive OEMs",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            if (batteryOptExempt) {
+                                showSnack("Battery optimization already exempt ✓")
+                            } else {
+                                val intent = Intent(
+                                    android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                    android.net.Uri.fromParts("package", context.packageName, null),
+                                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                runCatching { context.startActivity(intent) }
+                                    .onFailure { showSnack("Battery settings not available on this device") }
+                            }
+                        }) { Text(if (batteryOptExempt) "Already exempt ✓" else "Check") }
                     }
                 }
             }

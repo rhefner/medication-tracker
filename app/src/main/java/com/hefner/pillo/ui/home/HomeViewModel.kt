@@ -45,6 +45,8 @@ data class HomeState(
     val hasUpcomingToday: Boolean = false,
     /** True once the user dismissed the first-run welcome card. */
     val welcomeDismissed: Boolean = false,
+    /** ux31 F1b: True once the user dismissed the battery-optimization warning banner. */
+    val batteryOptDismissed: Boolean = false,
 )
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
@@ -71,7 +73,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             container.settings.flow,
             tick,
         ) { meds, logs, settings, _ ->
-            build(meds, logs, settings.clock24h).copy(welcomeDismissed = settings.welcomeDismissed)
+            build(meds, logs, settings.clock24h).copy(
+                welcomeDismissed = settings.welcomeDismissed,
+                batteryOptDismissed = settings.batteryOptDismissed,
+            )
         }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())
 
@@ -117,13 +122,16 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             .map { it.schedule.nextOccurrenceAfter(now) }
             .filterNotNull()
             .minOrNull()
+        // ux31 F3: armed label now reads "Due in 45m · 2:15 PM" (countdown prefix +
+        // clock time). Recomputed on every 30s tick, so it genuinely ticks down.
         val nextLabel = next?.let {
             val mins = Duration.between(now, it).toMinutes()
-            val when0 = if (mins < 1) "now" else if (mins < 60) "in ${mins}m" else "in ${mins / 60}h ${mins % 60}m"
-            val medName = meds.firstOrNull { m ->
-                m.schedule.occurrencesOn(it.toLocalDate()).contains(it.toLocalDateTime())
-            }?.name
-            if (medName != null) "$medName $when0" else when0
+            val due = when {
+                mins < 1 -> "Due now"
+                mins < 60 -> "Due in ${mins}m"
+                else -> "Due in ${mins / 60}h ${mins % 60}m"
+            }
+            "$due · ${com.hefner.pillo.ui.util.TimeFmt.format(it.toLocalTime(), clock24h)}"
         }
 
         val days: List<DayAdherence> = Adherence.windowDays(meds, logs, today, zone)
@@ -200,5 +208,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissWelcome() {
         viewModelScope.launch { container.settings.setWelcomeDismissed(true) }
+    }
+
+    /** ux31 F1b: persist dismissal of the battery-optimization warning banner. */
+    fun dismissBatteryOpt() {
+        viewModelScope.launch { container.settings.setBatteryOptDismissed(true) }
     }
 }
