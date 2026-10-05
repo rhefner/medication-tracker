@@ -29,6 +29,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.domain.DoseAction
 import com.hefner.pillo.ui.util.MedIcons
+import com.hefner.pillo.ui.util.StatusBadge
 import com.hefner.pillo.ui.util.TimeFmt
 import java.time.DayOfWeek
 import java.time.format.DateTimeFormatter
@@ -57,6 +61,8 @@ private val monthFmt = DateTimeFormatter.ofPattern("MMMM yyyy")
 @Composable
 fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // ux21 V4: app bar hides on scroll down, reappears on scroll up.
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
 
     // Snackbar feedback for slot actions (with Undo), mirroring HomeScreen.
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
@@ -75,11 +81,12 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
 
     Scaffold(
         snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
-        topBar = { TopAppBar(title = { Text("Schedule") }) },
+        topBar = { TopAppBar(title = { Text("Schedule") }, scrollBehavior = scrollBehavior) },
     ) { padding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .padding(padding)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -251,14 +258,16 @@ private fun SlotRow(
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+            // ux21 V3: chip vocabulary + hues now match Home's StatusChip (Skipped
+            // reads desaturated via outline instead of duplicating the greys).
             val (label, color) = when (slot.status) {
                 SlotStatus.TAKEN -> "Taken" to MaterialTheme.colorScheme.primary
                 SlotStatus.LATE -> "Late" to MaterialTheme.colorScheme.error
-                SlotStatus.SKIPPED -> "Skipped" to MaterialTheme.colorScheme.onSurfaceVariant
+                SlotStatus.SKIPPED -> "Skipped" to MaterialTheme.colorScheme.outline
                 SlotStatus.MISSED -> "Missed" to MaterialTheme.colorScheme.error
                 SlotStatus.UPCOMING -> "Upcoming" to MaterialTheme.colorScheme.onSurfaceVariant
             }
-            Text(label, color = color, style = MaterialTheme.typography.labelMedium)
+            StatusBadge(label, color)
             when (slot.status) {
                 SlotStatus.UPCOMING, SlotStatus.MISSED -> {
                     if (actionsEnabled) {

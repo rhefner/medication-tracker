@@ -62,7 +62,6 @@ import com.hefner.pillo.PilloApp
 import com.hefner.pillo.domain.DoseAction
 import com.hefner.pillo.domain.Medication
 import com.hefner.pillo.ui.theme.errorContainerDark
-import com.hefner.pillo.ui.theme.primaryDark
 import com.hefner.pillo.ui.util.MedIcons
 import com.hefner.pillo.ui.theme.PilloTheme
 import com.hefner.pillo.ui.util.TimeFmt
@@ -281,8 +280,10 @@ private fun AlarmScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(
+                // ux21 V1: theme-aware start — surfaceVariant is a soft grey-green in
+                // light and a deep slate in dark, so the wash reads in BOTH themes.
                 Brush.verticalGradient(
-                    listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.background),
+                    listOf(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.background),
                 ),
             ),
         contentAlignment = Alignment.Center,
@@ -303,10 +304,21 @@ private fun AlarmScreen(
                 animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Reverse),
                 label = "medPulseAlpha",
             )
+            // ux21 V1: alpha-only pulse was imperceptible; add a 0.92→1 scale breath.
+            val pulseScale by pulse.animateFloat(
+                initialValue = 0.92f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Reverse),
+                label = "medPulseScale",
+            )
             Box(
                 modifier = Modifier
                     .size(96.dp)
-                    .graphicsLayer { alpha = pulseAlpha }
+                    .graphicsLayer {
+                        alpha = pulseAlpha
+                        scaleX = pulseScale
+                        scaleY = pulseScale
+                    }
                     .background(errorContainerDark, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
@@ -322,7 +334,7 @@ private fun AlarmScreen(
             Spacer(Modifier.height(8.dp))
             Text(
                 med?.name ?: "Medication",
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onBackground,
                 fontSize = 34.sp,
                 fontWeight = FontWeight.Bold,
             )
@@ -352,7 +364,10 @@ private fun AlarmScreen(
                 Button(
                     onClick = onTaken,
                     modifier = Modifier.weight(2f).height(56.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = primaryDark, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
                 ) { Text("Taken", fontSize = 18.sp) }
             }
             Spacer(Modifier.height(20.dp))

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -40,6 +41,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +84,8 @@ fun HomeScreen(
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // ux21 V4: app bar hides on scroll down, reappears on scroll up.
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
 
     // Snackbar feedback for dose actions (with Undo).
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
@@ -101,6 +107,7 @@ fun HomeScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Pillo") },
+                scrollBehavior = scrollBehavior,
                 actions = {
                     TextButton(
                         onClick = onOpenMeds,
@@ -118,6 +125,7 @@ fun HomeScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .padding(padding)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -163,7 +171,15 @@ fun HomeScreen(
                 }
             }
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                // ux21 V4: summary card raised in hierarchy — primaryContainer tint
+                // + headlineSmall percent so it reads above the dose rows.
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                ) {
                     Row(modifier = Modifier.padding(14.dp)) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Next alarm", style = MaterialTheme.typography.labelMedium)
@@ -185,7 +201,7 @@ fun HomeScreen(
                             Text(
                                 "$shownPercent% · streak ${state.streak}d",
                                 fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.headlineSmall,
                             )
                         }
                         Spacer(Modifier.width(16.dp))
@@ -354,48 +370,83 @@ private fun DoseRow(
             ) {
                 // Pizzazz (ux20 T1): actions crossfade into the status chip instead
                 // of swapping, so completing a dose visibly *resolves*.
+                // ux21 V2: the pair now overlaps in ONE 132dp slot (DoseActionsBlock)
+                // so the trailing swap can't squeeze the name column sideways.
                 val haptic = LocalHapticFeedback.current
                 val pending = dose.status == DoseUiStatus.DUE || dose.status == DoseUiStatus.MISSED
-                AnimatedVisibility(
-                    visible = pending,
-                    enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.9f, animationSpec = tween(200)),
-                    exit = fadeOut(tween(200)) + scaleOut(targetScale = 0.9f, animationSpec = tween(200)),
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onTake()
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) { Text("Take") }
-                        TextButton(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onSkip()
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) { Text("Skip") }
-                    }
-                }
-                AnimatedVisibility(
-                    visible = !pending,
-                    enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.9f, animationSpec = tween(200)),
-                    exit = fadeOut(tween(200)) + scaleOut(targetScale = 0.9f, animationSpec = tween(200)),
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (dose.status in listOf(DoseUiStatus.TAKEN, DoseUiStatus.LATE, DoseUiStatus.SKIPPED)) {
-                            TextButton(
-                                onClick = onUndo,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) { Text("Undo") }
-                        }
-                        StatusChip(dose.status)
-                    }
-                }
+                DoseActionsBlock(
+                    pending = pending,
+                    status = dose.status,
+                    onTake = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onTake()
+                    },
+                    onSkip = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onSkip()
+                    },
+                    onUndo = onUndo,
+                )
                 IconButton(onClick = onOpen, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Edit, contentDescription = "Edit medication")
                 }
+            }
+        }
+    }
+}
+
+/**
+ * ux21 V2: pending (Take/Skip) and resolved (Undo + chip) layers overlap inside one
+ * fixed-minWidth slot instead of sitting side-by-side, so the swap happens in place.
+ * Kept as a standalone composable (no RowScope receiver) so the plain
+ * AnimatedVisibility overloads resolve — RowScope's same-named members shadow them.
+ */
+@Composable
+private fun DoseActionsBlock(
+    pending: Boolean,
+    status: DoseUiStatus,
+    onTake: () -> Unit,
+    onSkip: () -> Unit,
+    onUndo: () -> Unit,
+) {
+    Box(
+        modifier = Modifier.widthIn(min = 132.dp),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        AnimatedVisibility(
+            visible = pending,
+            enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.9f, animationSpec = tween(200)),
+            exit = fadeOut(tween(200)) + scaleOut(targetScale = 0.9f, animationSpec = tween(200)),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    onClick = onTake,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("Take") }
+                TextButton(
+                    onClick = onSkip,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("Skip") }
+            }
+        }
+        AnimatedVisibility(
+            visible = !pending,
+            enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.9f, animationSpec = tween(200)),
+            exit = fadeOut(tween(200)) + scaleOut(targetScale = 0.9f, animationSpec = tween(200)),
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (status in listOf(DoseUiStatus.TAKEN, DoseUiStatus.LATE, DoseUiStatus.SKIPPED)) {
+                    TextButton(
+                        onClick = onUndo,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Undo") }
+                }
+                Spacer(Modifier.width(4.dp))
+                StatusChip(status)
             }
         }
     }
@@ -416,10 +467,12 @@ private fun TodayProgressRing(state: HomeState) {
     )
     Box(contentAlignment = Alignment.Center) {
         val ringColor = MaterialTheme.colorScheme.primary
+        // ux21 V2b: theme-aware track instead of hardcoded translucent grey.
+        val trackColor = MaterialTheme.colorScheme.outlineVariant
         Canvas(modifier = Modifier.size(52.dp)) {
             val stroke = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round)
             drawArc(
-                color = Color(0x1F888888),
+                color = trackColor,
                 startAngle = -90f, sweepAngle = 360f, useCenter = false,
                 style = stroke, size = Size(size.width - stroke.width, size.height - stroke.width),
             )
@@ -445,7 +498,9 @@ private fun StatusChip(status: DoseUiStatus) {
         DoseUiStatus.MISSED -> "Missed" to MaterialTheme.colorScheme.error
         DoseUiStatus.TAKEN -> "Taken" to MaterialTheme.colorScheme.primary
         DoseUiStatus.LATE -> "Late" to MaterialTheme.colorScheme.error
-        DoseUiStatus.SKIPPED -> "Skipped" to MaterialTheme.colorScheme.onSurfaceVariant
+        // ux21 V3b: distinct hues — Skipped reads desaturated instead of
+        // duplicating the Taken/Taken-adjacent greys.
+        DoseUiStatus.SKIPPED -> "Skipped" to MaterialTheme.colorScheme.outline
     }
     // Non-interactive badge: no ripple, no click handling, doesn't announce as a button.
     StatusBadge(label, color)
