@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,14 +24,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -49,7 +54,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -179,19 +188,32 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
                 )
 
                 Text("Color", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // ux29 D4: 44dp selectable swatches (Role.RadioButton + contentDescription)
+                // so TalkBack announces name + checked state; ring stays as visual cue.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MedEditViewModel.PilloColors.forEachIndexed { idx, argb ->
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
-                                .background(Color(argb), CircleShape)
-                                .border(
-                                    width = if (form.colorIdx == idx) 3.dp else 0.dp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    shape = CircleShape,
+                                .size(44.dp)
+                                .selectable(
+                                    selected = form.colorIdx == idx,
+                                    role = Role.RadioButton,
+                                    onClick = { vm.update { it.copy(colorIdx = idx) } },
                                 )
-                                .clickable { vm.update { it.copy(colorIdx = idx) } },
-                        )
+                                .semantics { contentDescription = "Color ${idx + 1}" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .background(Color(argb), CircleShape)
+                                    .border(
+                                        width = if (form.colorIdx == idx) 3.dp else 0.dp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        shape = CircleShape,
+                                    ),
+                            )
+                        }
                     }
                 }
 
@@ -219,13 +241,13 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
             }
 
             SectionCard("Schedule") {
+                // ux29 D2a: default 32dp FilterChip height (was heightIn(min=48.dp)).
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ScheduleType.entries.forEach { type ->
                         FilterChip(
                             selected = form.scheduleType == type,
                             onClick = { vm.update { it.copy(scheduleType = type) } },
                             label = { Text(type.name.lowercase().replaceFirstChar { it.uppercase() }) },
-                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                 }
@@ -237,19 +259,32 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
                     )
                     else -> {
                         Text("Reminder times", style = MaterialTheme.typography.titleSmall)
-                        form.times.sorted().forEach { t ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(TimeFmt.format(t, settings.clock24h), fontWeight = FontWeight.Medium)
-                                TextButton(onClick = {
-                                    vm.update { it.copy(times = it.times - t) }
-                                }) { Text("Remove") }
+                        // ux29 D2c: reminder times as dismissible AssistChips +
+                        // filled-tonal add pill (was Text + 'Remove' TextButton rows).
+                        FilledTonalButton(
+                            onClick = { showTimePicker = true },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text("+ Add time") }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        ) {
+                            form.times.sorted().forEach { t ->
+                                AssistChip(
+                                    onClick = {
+                                        vm.update { it.copy(times = it.times - t) }
+                                    },
+                                    label = { Text(TimeFmt.format(t, settings.clock24h)) },
+                                    trailingIcon = {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = "Remove time",
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    },
+                                )
                             }
                         }
-                        TextButton(onClick = { showTimePicker = true }) { Text("+ Add time") }
                         if (form.scheduleType == ScheduleType.WEEKLY) {
                             // ux23 X1b: the label stays neutral; the empty-days error uses
                             // the one inline style (icon + error text) under the chips.
@@ -257,24 +292,56 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
                                 "Days of week",
                                 style = MaterialTheme.typography.titleSmall,
                             )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            // ux29 D2b: day-pill row now mirrors the alarm's edge-fade
+                            // Box (24dp transparent->surfaceVariant fades hint scrolling).
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp),
                             ) {
-                                DayOfWeek.entries.forEach { d ->
-                                    FilterChip(
-                                        selected = d in form.days,
-                                        onClick = {
-                                            vm.update {
-                                                it.copy(
-                                                    days = if (d in it.days) it.days - d else it.days + d,
-                                                )
-                                            }
-                                        },
-                                        label = { Text(d.name.take(3)) },
-                                        modifier = Modifier.heightIn(min = 48.dp),
-                                    )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .align(Alignment.CenterStart)
+                                        .padding(horizontal = 8.dp)
+                                        .horizontalScroll(rememberScrollState()),
+                                ) {
+                                    DayOfWeek.entries.forEach { d ->
+                                        FilterChip(
+                                            selected = d in form.days,
+                                            onClick = {
+                                                vm.update {
+                                                    it.copy(
+                                                        days = if (d in it.days) it.days - d else it.days + d,
+                                                    )
+                                                }
+                                            },
+                                            label = { Text(d.name.take(3)) },
+                                        )
+                                    }
                                 }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterStart)
+                                        .width(24.dp)
+                                        .fillMaxHeight()
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(Color.Transparent, MaterialTheme.colorScheme.surfaceVariant),
+                                            ),
+                                        ),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .width(24.dp)
+                                        .fillMaxHeight()
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(MaterialTheme.colorScheme.surfaceVariant, Color.Transparent),
+                                            ),
+                                        ),
+                                )
                             }
                             if (form.days.isEmpty()) InlineErrorRow("Pick at least one day")
                         }
@@ -380,18 +447,21 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
     }
 
     if (showTimePicker) {
-        val pickerState = rememberTimePickerState(is24Hour = settings.clock24h)
-        androidx.compose.material3.AlertDialog(
+        // ux29 D3: rememberTimePickerState's is24Hour param is NOT deprecated in
+        // material3 1.3.1 (single overload (initialHour, initialMinute, is24Hour);
+        // verified via javap on material3-release.aar), so pass clock24h explicitly.
+        val pickerState = rememberTimePickerState(12, 0, settings.clock24h)
+        AlertDialog(
             onDismissRequest = { showTimePicker = false },
+            text = { Column { TimePicker(state = pickerState) } },
             confirmButton = {
-                TextButton(onClick = {
+                Button(onClick = {
                     val t = LocalTime.of(pickerState.hour, pickerState.minute)
                     vm.update { it.copy(times = (it.times + t).distinct()) }
                     showTimePicker = false
                 }) { Text("Add") }
             },
             dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Cancel") } },
-            text = { TimePicker(state = pickerState) },
         )
     }
 }

@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -369,7 +371,17 @@ private fun AlarmScreen(
             )
         }
         // ux28 C1a: pinned action dock — status line, Take/Skip, snooze pills.
-        Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
+        // ux29 D1: insets first so Take/Skip can never sit under the navbar/IME;
+        // padding normalized to the 8/16 rhythm (20 outer -> 16, trailing 12 -> 8).
+        // Landscape: the identity column above keeps weight(1f)+verticalScroll, so it
+        // shrinks and scrolls and the dock always keeps its height.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(16.dp),
+        ) {
             Text("Time for your meds", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp)
             Spacer(Modifier.height(16.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -450,7 +462,7 @@ private fun AlarmScreen(
                         ),
                 )
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 "Default ${snoozeDefault} min · change in Settings",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
