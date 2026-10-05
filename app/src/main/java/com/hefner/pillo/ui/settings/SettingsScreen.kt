@@ -5,6 +5,7 @@ import android.content.Intent
 import android.media.RingtoneManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,15 +20,23 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Upload
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -74,8 +83,11 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
     val snackbarHostState = androidx.compose.runtime.remember { androidx.compose.material3.SnackbarHostState() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     fun showSnack(msg: String) {
-        scope.launch { snackbarHostState.showSnackbar(msg) }
+        // ux30 E2b: Short like every other screen (was default Long).
+        scope.launch { snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short) }
     }
+    // ux30 E3b: Import asks for confirmation before opening the SAF picker.
+    var showImportDialog by remember { mutableStateOf(false) }
     val exportCsv = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv"),
     ) { uri ->
@@ -92,7 +104,8 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
         if (uri != null) {
             scope.launch {
                 val summary = runCatching { viewModel.importCsv(context, uri) }
-                    .getOrElse { "Import failed: ${it.message}" }
+                    // ux30 E3c: humanized — no raw exception text in the snackbar.
+                    .getOrElse { "Import failed — check the file is a Pillo export" }
                 showSnack(summary)
             }
         }
@@ -221,19 +234,74 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
             }
             SectionHeader("Data")
             // ux23 X2a: Data actions get their own card under the Data header.
+            // ux30 E3a: ListItem-style rows — leading icon + title + bodySmall
+            // subtitle stating the scope of each action, instead of bare TextButtons.
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = {
-                        exportCsv.launch("pillo-export-${System.currentTimeMillis()}.csv")
-                    }) { Text("Export data (CSV)") }
-                    TextButton(onClick = { importCsv.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain")) }) {
-                        Text("Import data (CSV)")
-                    }
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    BackupRow(
+                        icon = { Icon(Icons.Default.Upload, contentDescription = null) },
+                        title = "Export CSV",
+                        subtitle = "Schedules + dose log as CSV",
+                        onClick = {
+                            exportCsv.launch("pillo-export-${System.currentTimeMillis()}.csv")
+                        },
+                    )
+                    BackupRow(
+                        icon = { Icon(Icons.Default.FileDownload, contentDescription = null) },
+                        title = "Import CSV",
+                        subtitle = "Merges into your current list — nothing is deleted",
+                        onClick = { showImportDialog = true },
+                    )
                 }
+            }
+            if (showImportDialog) {
+                AlertDialog(
+                    onDismissRequest = { showImportDialog = false },
+                    title = { Text("Import CSV?") },
+                    text = { Text("Merges into your current list. Nothing is deleted.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            showImportDialog = false
+                            importCsv.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain"))
+                        }) { Text("Continue") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showImportDialog = false }) { Text("Cancel") }
+                    },
+                )
             }
 
             Text(
                 "Pillo (ad-free) · ${com.hefner.pillo.BuildConfig.VERSION_NAME} · all data stays on this device · no ads, no account, no internet permission.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** ux30 E3a: ListItem-style backup row — leading icon, title, bodySmall subtitle. */
+@Composable
+private fun BackupRow(
+    icon: @Composable () -> Unit,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        icon()
+        Column {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -387,7 +387,10 @@ fun HomeScreen(
                                     )
                                     Column {
                                         Text(
-                                            "Step 1 of 2",
+                                            // ux30 E4: was "Step 1 of 2" — a two-step
+                                            // promise with no Step 2 anywhere. Plain
+                                            // eyebrow until a real Step 2 is designed.
+                                            "Getting started",
                                             style = MaterialTheme.typography.labelMedium,
                                         )
                                         Text(

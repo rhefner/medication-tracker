@@ -12,6 +12,8 @@ import androidx.glance.GlanceModifier
 import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
+import androidx.glance.action.actionStartActivity
+import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.SizeMode
@@ -35,6 +37,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.color.ColorProvider
 import com.hefner.pillo.PilloApp
 import com.hefner.pillo.domain.DoseAction
+import com.hefner.pillo.ui.PilloMainActivity
 import com.hefner.pillo.ui.util.TimeFmt
 import java.time.ZonedDateTime
 import kotlinx.coroutines.launch
@@ -103,13 +106,15 @@ class NextDoseWidget : GlanceAppWidget() {
         val next = runCatching { NextDoseCalc.compute(context) }.getOrNull()
         provideContent {
             if (LocalSize.current.height <= 40.dp) {
-                // Compact (2x1) variant: single line, no Take button.
+                // Compact (2x1) variant: single line, no Take button. ux30 E1: the
+                // whole compact surface taps into the app (tappable widget).
                 Box(
                     // ux28 C2: cornerRadius BEFORE background — Glance clips the
                     // background to the corner shape only in that order (else square corners).
                     GlanceModifier.fillMaxSize()
                         .cornerRadius(16.dp)
-                        .background(WidgetBackground),
+                        .background(WidgetBackground)
+                        .clickable(actionStartActivity(PilloMainActivity::class.java)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -124,12 +129,18 @@ class NextDoseWidget : GlanceAppWidget() {
                     )
                 }
             } else {
-                Box(
+                // ux30 E1: when there is no upcoming dose the whole card is inert —
+                // make it tap-through to the app. With a dose, Take keeps its own
+                // wiring and the container stays non-clickable (Take untouched).
+                val fullBoxModifier = GlanceModifier
+                    .fillMaxSize()
                     // ux28 C2: cornerRadius BEFORE background — Glance clips the
                     // background to the corner shape only in that order (else square corners).
-                    GlanceModifier.fillMaxSize()
-                        .cornerRadius(16.dp)
-                        .background(WidgetBackground),
+                    .cornerRadius(16.dp)
+                    .background(WidgetBackground)
+                    .let { if (next == null) it.clickable(actionStartActivity(PilloMainActivity::class.java)) else it }
+                Box(
+                    modifier = fullBoxModifier,
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(modifier = GlanceModifier.padding(10.dp)) {

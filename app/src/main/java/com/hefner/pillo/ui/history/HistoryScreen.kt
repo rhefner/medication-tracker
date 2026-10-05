@@ -56,6 +56,10 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
     // ux24 Y1: pinned scroll — the medium bar collapses but can never float detached.
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
 
+    // ux30 E2a: Undo only makes sense while today's schedule is still fresh —
+    // gate the inline button to rows whose day label is today's.
+    val todayLabel = java.time.LocalDate.now()
+        .format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d"))
     // Snackbar feedback for undo (feedback only; Undo action stays inline per row).
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
@@ -229,7 +233,7 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (row.log.scheduledAt > 0) {
+                            if (row.log.scheduledAt > 0 && row.dayLabel == todayLabel) {
                                 TextButton(
                                     onClick = { viewModel.undo(row.log) },
                                     modifier = Modifier.heightIn(min = 48.dp),
