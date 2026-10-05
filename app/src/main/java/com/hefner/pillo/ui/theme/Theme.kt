@@ -22,6 +22,7 @@ private val DarkColors = darkColorScheme(
     primaryContainer = primaryContainerDark,
     onPrimaryContainer = Color(0xFF97F799),
     errorContainer = errorContainerDark,
+    onErrorContainer = Color(0xFFFFB4AB),
     background = backgroundDark,
     onBackground = onSurfaceDark,
     surface = surfaceDark,

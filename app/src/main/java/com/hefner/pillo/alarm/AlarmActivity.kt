@@ -49,6 +49,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.lifecycleScope
 import com.hefner.pillo.PilloApp
 import com.hefner.pillo.domain.DoseAction
@@ -272,7 +280,11 @@ private fun AlarmScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(
+                Brush.verticalGradient(
+                    listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.background),
+                ),
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -283,9 +295,18 @@ private fun AlarmScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(28.dp),
         ) {
+            // Gentle pulse draws the eye without fighting the ringtone (ux20 T7).
+            val pulse = rememberInfiniteTransition(label = "medPulse")
+            val pulseAlpha by pulse.animateFloat(
+                initialValue = 0.85f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Reverse),
+                label = "medPulseAlpha",
+            )
             Box(
                 modifier = Modifier
                     .size(96.dp)
+                    .graphicsLayer { alpha = pulseAlpha }
                     .background(errorContainerDark, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
@@ -314,7 +335,12 @@ private fun AlarmScreen(
                 )
             }
             Spacer(Modifier.height(4.dp))
-            Text(time, color = MaterialTheme.colorScheme.onBackground, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+            Text(
+                time,
+                color = MaterialTheme.colorScheme.onBackground,
+                fontSize = 56.sp,
+                fontWeight = FontWeight.Black,
+            )
 
             Spacer(Modifier.height(36.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

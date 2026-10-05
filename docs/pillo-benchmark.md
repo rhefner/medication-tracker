@@ -27,3 +27,6 @@ Reference: Google Play listing + user reviews (researched 2026-10-03). Rating 4.
 ## Known deliberate deferrals in our v1.4.0
 - Location snooze, "until after meal" snooze, tapering schedules, multiple strengths per Rx
 - Health trackers, interaction checkers, caregivers, widgets, gamification, sync/backup
+
+## Deliberately out of scope (as of ux19)
+Health trackers, interaction checkers, caregiver notify, gamification, sync/backup beyond CSV export/import, additional widgets (Med Cabinet, Log History), location/meal snooze, tapering schedules, multi-strength dosing — local-first scope; revisit on user request. (NextDose widget shipped in iter12.)

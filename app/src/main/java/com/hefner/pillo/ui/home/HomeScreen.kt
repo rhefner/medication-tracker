@@ -1,7 +1,19 @@
 package com.hefner.pillo.ui.home
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,13 +43,23 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.ui.util.MedIcons
@@ -152,14 +174,22 @@ fun HomeScreen(
                             )
                         }
                         Spacer(Modifier.width(16.dp))
+                        // Pizzazz (ux20 T3): the percent counts up instead of snapping.
+                        val shownPercent by animateIntAsState(
+                            targetValue = state.percent,
+                            animationSpec = tween(800),
+                            label = "adherencePercent",
+                        )
                         Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                             Text("Adherence", style = MaterialTheme.typography.labelMedium)
                             Text(
-                                "${state.percent}% · streak ${state.streak}d",
+                                "$shownPercent% · streak ${state.streak}d",
                                 fontWeight = FontWeight.SemiBold,
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
+                        Spacer(Modifier.width(16.dp))
+                        TodayProgressRing(state)
                     }
                 }
             }
@@ -239,12 +269,24 @@ fun HomeScreen(
                             }
                         }
                     } else {
-                        Text(
-                            if (state.prnMeds.isEmpty()) "No medications yet. Tap + to add one."
-                            else "No scheduled doses today. As-needed meds are listed above.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(vertical = 24.dp),
-                        )
+                        // Pizzazz (ux20 T6): friendly empty state instead of a bare line.
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        ) {
+                            Text("🎉", fontSize = 48.sp)
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                if (state.prnMeds.isEmpty()) "All caught up" else "All caught up for now",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                if (state.prnMeds.isEmpty()) "Add a medication to get started"
+                                else "As-needed meds are listed above",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
                     }
                 }
             }
@@ -280,12 +322,15 @@ private fun DoseRow(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // Pizzazz (ux20 T1): the icon dims as the dose completes.
+            val done = dose.status == DoseUiStatus.TAKEN || dose.status == DoseUiStatus.LATE
+            val iconAlpha by animateFloatAsState(if (done) 0.6f else 1f, tween(300), label = "doseIconAlpha")
             Icon(
                 MedIcons.icon(dose.med.iconKey),
                 contentDescription = MedIcons.label(dose.med.iconKey),
                 tint = Color(dose.med.colorArgb.toInt()).takeIf { c -> c.alpha > 0f }
                     ?: MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(end = 10.dp),
+                modifier = Modifier.padding(end = 10.dp).graphicsLayer { alpha = iconAlpha },
             )
             Column(modifier = Modifier.weight(1f, fill = false)) {
                 Text(dose.med.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -307,31 +352,88 @@ private fun DoseRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                when (dose.status) {
-                    DoseUiStatus.DUE, DoseUiStatus.MISSED -> {
+                // Pizzazz (ux20 T1): actions crossfade into the status chip instead
+                // of swapping, so completing a dose visibly *resolves*.
+                val haptic = LocalHapticFeedback.current
+                val pending = dose.status == DoseUiStatus.DUE || dose.status == DoseUiStatus.MISSED
+                AnimatedVisibility(
+                    visible = pending,
+                    enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.9f, animationSpec = tween(200)),
+                    exit = fadeOut(tween(200)) + scaleOut(targetScale = 0.9f, animationSpec = tween(200)),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(
-                            onClick = onTake,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onTake()
+                            },
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) { Text("Take") }
                         TextButton(
-                            onClick = onSkip,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSkip()
+                            },
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) { Text("Skip") }
                     }
-                    DoseUiStatus.TAKEN, DoseUiStatus.LATE, DoseUiStatus.SKIPPED -> {
-                        TextButton(
-                            onClick = onUndo,
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) { Text("Undo") }
+                }
+                AnimatedVisibility(
+                    visible = !pending,
+                    enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.9f, animationSpec = tween(200)),
+                    exit = fadeOut(tween(200)) + scaleOut(targetScale = 0.9f, animationSpec = tween(200)),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (dose.status in listOf(DoseUiStatus.TAKEN, DoseUiStatus.LATE, DoseUiStatus.SKIPPED)) {
+                            TextButton(
+                                onClick = onUndo,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text("Undo") }
+                        }
                         StatusChip(dose.status)
                     }
-                    DoseUiStatus.UPCOMING -> StatusChip(dose.status)
                 }
                 IconButton(onClick = onOpen, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Edit, contentDescription = "Edit medication")
                 }
             }
         }
+    }
+}
+
+/**
+ * Pizzazz (ux20 T2): small animated ring showing today's taken/total ratio.
+ * Counts TAKEN (and LATE, credited) against every slot visible today.
+ */
+@Composable
+private fun TodayProgressRing(state: HomeState) {
+    val total = state.groups.sumOf { g -> g.items.count { it.status != DoseUiStatus.UPCOMING } }
+    val taken = state.groups.sumOf { g -> g.items.count { it.status == DoseUiStatus.TAKEN || it.status == DoseUiStatus.LATE } }
+    val progress by animateFloatAsState(
+        targetValue = if (total == 0) 0f else taken.toFloat() / total,
+        animationSpec = tween(600),
+        label = "todayProgress",
+    )
+    Box(contentAlignment = Alignment.Center) {
+        val ringColor = MaterialTheme.colorScheme.primary
+        Canvas(modifier = Modifier.size(52.dp)) {
+            val stroke = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round)
+            drawArc(
+                color = Color(0x1F888888),
+                startAngle = -90f, sweepAngle = 360f, useCenter = false,
+                style = stroke, size = Size(size.width - stroke.width, size.height - stroke.width),
+            )
+            drawArc(
+                color = ringColor,
+                startAngle = -90f, sweepAngle = 360f * progress, useCenter = false,
+                style = stroke, size = Size(size.width - stroke.width, size.height - stroke.width),
+            )
+        }
+        Text(
+            "$taken/$total",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 

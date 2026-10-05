@@ -13,8 +13,8 @@ android {
         applicationId = "com.hefner.pillo"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "1.22.0-ux18"
+        versionCode = 25
+        versionName = "1.24.0-ux20-pizzazz"
     }
 
     buildTypes {
@@ -23,7 +23,6 @@ android {
         }
         getByName("release") {
             isMinifyEnabled = false
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 

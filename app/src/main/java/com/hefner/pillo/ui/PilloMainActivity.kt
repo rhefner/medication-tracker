@@ -31,6 +31,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -124,7 +131,17 @@ class PilloMainActivity : ComponentActivity() {
                 }
             },
         ) { padding ->
-            NavHost(nav, startDestination = "home", modifier = Modifier.padding(padding)) {
+            NavHost(
+                nav,
+                startDestination = "home",
+                modifier = Modifier.padding(padding),
+                enterTransition = {
+                    fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 20 }
+                },
+                exitTransition = {
+                    fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 20 }
+                },
+            ) {
                 composable("home") {
                     HomeScreen(
                         onAddMed = { nav.navigate("edit?medId=0") },

@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -190,7 +192,19 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                     )
                 }
                 if (state.selectedSlots.isEmpty()) {
-                    item { Text("No doses scheduled.", style = MaterialTheme.typography.bodySmall) }
+                    // Pizzazz (ux20 T6): friendly empty state.
+                    item {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("🗓️", fontSize = 40.sp)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "Nothing scheduled",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text("Pick a day to see its doses", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                 }
                 items(state.selectedSlots, key = { it.slotMillis.toString() + "-" + it.med.id }) { slot ->
                     SlotRow(

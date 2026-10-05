@@ -3,6 +3,7 @@ package com.hefner.pillo.ui.history
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -136,7 +137,24 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                 }
             }
             if (state.rows.isEmpty() && !state.loading) {
-                item { Text("No dose history yet.", modifier = Modifier.padding(vertical = 24.dp)) }
+                // Pizzazz (ux20 T6): friendly empty state (filters may also hide all rows).
+                item {
+                    Column(
+                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                    ) {
+                        Text("📜", fontSize = 40.sp)
+                        Text(
+                            "Nothing here yet",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "Logged doses will appear here (check your filters)",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
             }
             items(state.rows, key = { it.log.id }) { row ->
                 Card(modifier = Modifier.fillMaxWidth()) {
