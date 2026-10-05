@@ -41,18 +41,19 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.animation.slideInVertically
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.saveable.mapSaver
-import androidx.compose.runtime.saveable.rememberSaveable
-import java.time.LocalDate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import java.time.LocalDate
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
@@ -103,6 +104,34 @@ fun HomeScreen(
             if (result == androidx.compose.material3.SnackbarResult.ActionPerformed && event.undoSlot > 0) {
                 viewModel.undo(event.undoMedId, event.undoSlot)
             }
+        }
+    }
+
+    // ux22 W4: celebration moments. Day-complete fires when every non-upcoming
+    // slot today has resolved (no DUE/MISSED left) and at least one was TAKEN;
+    // the streak line joins at 7-day milestones (or stands alone). One-shot per
+    // day: auto-dismisses after 6s and blocks re-showing that day (per-process gate).
+    val todayKey = remember(state.streak) { LocalDate.now().toString() }
+    val dayResolved = state.groups.isNotEmpty() &&
+        state.groups.all { g ->
+            g.items.none { it.status == DoseUiStatus.DUE || it.status == DoseUiStatus.MISSED }
+        } &&
+        state.groups.any { g -> g.items.any { it.status == DoseUiStatus.TAKEN } }
+    val streakMilestone = state.streak >= 7 && state.streak % 7 == 0
+    var celebrationDismissed by rememberSaveable(todayKey) { mutableStateOf(false) }
+    val celebrationText = when {
+        dayResolved && streakMilestone -> "🎉 Day complete! · 🔥 ${state.streak}-day streak!"
+        dayResolved -> "🎉 Day complete!"
+        streakMilestone -> "🔥 ${state.streak}-day streak!"
+        else -> null
+    }
+    val celebrationVisible = celebrationText != null && !celebrationDismissed
+    val celebrationHaptic = LocalHapticFeedback.current
+    LaunchedEffect(celebrationVisible) {
+        if (celebrationVisible) {
+            celebrationHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            delay(6000)
+            celebrationDismissed = true
         }
     }
 
@@ -179,30 +208,7 @@ fun HomeScreen(
             // the streak line joins the card at 7-day milestones (or stands alone).
             // One-shot per day: remembered flag keyed on today's date auto-dismisses
             // the card after 6s and blocks re-showing it that day (per-process gate).
-            run {
-                val todayKey = remember(state.streak) { LocalDate.now().toString() }
-                val dayResolved = state.groups.isNotEmpty() &&
-                    state.groups.all { g ->
-                        g.items.none { it.status == DoseUiStatus.DUE || it.status == DoseUiStatus.MISSED }
-                    } &&
-                    state.groups.any { g -> g.items.any { it.status == DoseUiStatus.TAKEN } }
-                val streakMilestone = state.streak >= 7 && state.streak % 7 == 0
-                var celebrationDismissed by rememberSaveable(todayKey) { mutableStateOf(false) }
-                val celebrationText = when {
-                    dayResolved && streakMilestone -> "🎉 Day complete! · 🔥 ${state.streak}-day streak!"
-                    dayResolved -> "🎉 Day complete!"
-                    streakMilestone -> "🔥 ${state.streak}-day streak!"
-                    else -> null
-                }
-                val celebrationVisible = celebrationText != null && !celebrationDismissed
-                val haptic = LocalHapticFeedback.current
-                LaunchedEffect(celebrationVisible) {
-                    if (celebrationVisible) {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        delay(6000)
-                        celebrationDismissed = true
-                    }
-                }
+            if (celebrationText != null) {
                 item(key = "celebration") {
                     AnimatedVisibility(
                         visible = celebrationVisible,
