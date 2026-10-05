@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -74,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hefner.pillo.ui.components.StatCard
 import com.hefner.pillo.ui.util.MedIcons
 import com.hefner.pillo.ui.util.StatusBadge
 import com.hefner.pillo.ui.util.TimeFmt
@@ -216,6 +216,7 @@ fun HomeScreen(
                             Text(
                                 "Refill ${med.name}: ${med.stockCount} left (refill at ${med.refillThreshold})",
                                 color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
                             )
                         }
                     }
@@ -252,17 +253,15 @@ fun HomeScreen(
                 }
             }
             item {
-                // ux21 V4: summary card raised in hierarchy — primaryContainer tint
-                // + headlineSmall percent so it reads above the dose rows.
-                Card(
+                // ux26 A1: shared StatCard — same adherence/streak vocabulary,
+                // count-up (800/600ms) and primaryContainer-at-7d+ tint rule as
+                // History's stat card. Next-alarm block leads, Today ring trails.
+                StatCard(
+                    percent = state.percent,
+                    streak = state.streak,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
-                ) {
-                    Row(modifier = Modifier.padding(14.dp)) {
-                        Column(modifier = Modifier.weight(1f)) {
+                    leading = {
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
                             Text("Next alarm", style = MaterialTheme.typography.labelMedium)
                             Text(
                                 state.nextLabel ?: "None scheduled",
@@ -270,36 +269,9 @@ fun HomeScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
-                        Spacer(Modifier.width(16.dp))
-                        // Pizzazz (ux20 T3): the percent counts up instead of snapping.
-                        val shownPercent by animateIntAsState(
-                            targetValue = state.percent,
-                            animationSpec = tween(800),
-                            label = "adherencePercent",
-                        )
-                        // ux24 Y3: streak gets its own flame pill with a 600ms count-up.
-                        val shownStreak by animateIntAsState(
-                            targetValue = state.streak,
-                            animationSpec = tween(600),
-                            label = "homeStreak",
-                        )
-                        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                            Text(
-                                "Adherence $shownPercent%",
-                                fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.headlineSmall,
-                                maxLines = 1,
-                            )
-                            Text(
-                                "🔥 ${shownStreak}-day streak",
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                            )
-                        }
-                        Spacer(Modifier.width(16.dp))
-                        TodayProgressRing(state)
-                    }
-                }
+                    },
+                    ring = { TodayProgressRing(state) },
+                )
             }
             if (state.prnMeds.isNotEmpty()) {
                 item { SectionHeader("As-needed") }
@@ -434,6 +406,7 @@ fun HomeScreen(
                                 if (state.prnMeds.isEmpty()) "Add a medication to get started"
                                 else "As-needed meds are listed above",
                                 style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -488,10 +461,19 @@ private fun DoseRow(
                     dose.med.amount.takeIf { it.isNotBlank() },
                 ).filterNotNull().joinToString(" · ").ifBlank { null }
                 Row {
-                    Text(time, style = MaterialTheme.typography.bodySmall)
+                    // ux26 A4: sub-line demoted to onSurfaceVariant (title > sub-line).
+                    Text(
+                        time,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     if (sub != null) {
                         Spacer(Modifier.width(8.dp))
-                        Text(sub, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            sub,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }

@@ -150,6 +150,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                                         "default green palette. Restarts the app's colors " +
                                         "everywhere, including the home-screen widget.",
                                     style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             Switch(
@@ -209,6 +210,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                                 "blocks call-state access for normal apps, so this can " +
                                 "no longer detect an ongoing call.",
                             style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Switch(
@@ -233,6 +235,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
             Text(
                 "Pillo (ad-free) · ${com.hefner.pillo.BuildConfig.VERSION_NAME} · all data stays on this device · no ads, no account, no internet permission.",
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

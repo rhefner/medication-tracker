@@ -162,7 +162,7 @@ object AlarmNotifier {
         }
         val sound = soundUri?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
         val builder = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_pill)
             .setContentTitle(
                 if (snoozed) context.getString(R.string.notification_title_snoozed, med.name)
                 else context.getString(R.string.notification_title, med.name),
@@ -204,12 +204,12 @@ object AlarmNotifier {
                     )
                 }
                 builder.addAction(
-                    R.drawable.ic_launcher_foreground,
+                    R.drawable.ic_stat_check,
                     context.getString(R.string.notification_action_take),
                     quick(DoseAction.TAKEN),
                 )
                 builder.addAction(
-                    R.drawable.ic_launcher_foreground,
+                    R.drawable.ic_stat_skip,
                     context.getString(R.string.notification_action_skip),
                     quick(DoseAction.SKIPPED),
                 )
@@ -226,7 +226,7 @@ object AlarmNotifier {
     fun showRefill(context: Context, medName: String, stock: Int) {
         ensureRefillChannel(context)
         val notification = NotificationCompat.Builder(context, REFILL_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_pill)
             .setContentTitle("Refill $medName")
             .setContentText("$stock left — time to reorder")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)

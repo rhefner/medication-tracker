@@ -18,10 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.animation.core.animateIntAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MediumTopAppBar
@@ -47,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hefner.pillo.ui.components.StatCard
 import com.hefner.pillo.ui.util.StatusBadge
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -97,39 +95,13 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // ux24 Y3: flame + count-up streak, card tints primaryContainer at 7d+.
-                    val shownStreak by animateIntAsState(
-                        targetValue = state.streak,
-                        animationSpec = tween(600),
-                        label = "historyStreak",
-                    )
-                    Card(
-                        modifier = Modifier.weight(1f),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (state.streak >= 7) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surface
-                            },
-                        ),
-                    ) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text("Current streak", style = MaterialTheme.typography.labelMedium)
-                            Text(
-                                "🔥 $shownStreak days",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
-                    Card(modifier = Modifier.weight(1f)) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text("30-day adherence", style = MaterialTheme.typography.labelMedium)
-                            Text("${state.percent}%", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
+                // ux26 A1: shared StatCard (identical to Home's summary card —
+                // same labels, count-up values, and streak>=7 primaryContainer tint).
+                StatCard(
+                    percent = state.percent,
+                    streak = state.streak,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             // Med filter chips (All + every med present in history)
             if (state.medOptions.isNotEmpty()) {

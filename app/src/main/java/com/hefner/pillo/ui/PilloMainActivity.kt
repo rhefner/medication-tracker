@@ -39,11 +39,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -111,14 +113,18 @@ class PilloMainActivity : ComponentActivity() {
                     NavigationBar {
                         // ux25 Z4: M3 icon pair convention — outlined = unselected,
                         // filled = selected. ListAlt uses its AutoMirrored pair.
+                        // ux26 A2: selected icon scales 1.0 -> 1.1 (tween 200ms) so
+                        // the bar animates with the page instead of teleporting.
                         val homeSel = route == "home"
                         NavigationBarItem(
                             selected = homeSel,
                             onClick = { nav.navigate("home") { launchSingleTop = true; popUpTo("home") { inclusive = true } } },
                             icon = {
+                                val scale by animateFloatAsState(if (homeSel) 1.1f else 1f, tween(200), label = "navHome")
                                 Icon(
                                     if (homeSel) Icons.Filled.Home else Icons.Outlined.Home,
                                     contentDescription = "Today",
+                                    modifier = Modifier.scale(scale),
                                 )
                             },
                             label = { Text("Today") },
@@ -128,9 +134,11 @@ class PilloMainActivity : ComponentActivity() {
                             selected = calSel,
                             onClick = { nav.navigate("calendar") { launchSingleTop = true } },
                             icon = {
+                                val scale by animateFloatAsState(if (calSel) 1.1f else 1f, tween(200), label = "navCalendar")
                                 Icon(
                                     if (calSel) Icons.Filled.CalendarMonth else Icons.Outlined.CalendarMonth,
                                     contentDescription = "Calendar",
+                                    modifier = Modifier.scale(scale),
                                 )
                             },
                             label = { Text("Calendar") },
@@ -142,9 +150,11 @@ class PilloMainActivity : ComponentActivity() {
                             // ux24 Y4: Meds promoted to a 5th tab; pill icon (ListAlt is
                             // already taken by History) — material-icons-extended is on the classpath.
                             icon = {
+                                val scale by animateFloatAsState(if (medsSel) 1.1f else 1f, tween(200), label = "navMeds")
                                 Icon(
                                     if (medsSel) Icons.Filled.Medication else Icons.Outlined.Medication,
                                     contentDescription = "Meds",
+                                    modifier = Modifier.scale(scale),
                                 )
                             },
                             label = { Text("Meds") },
@@ -154,9 +164,11 @@ class PilloMainActivity : ComponentActivity() {
                             selected = histSel,
                             onClick = { nav.navigate("history") { launchSingleTop = true } },
                             icon = {
+                                val scale by animateFloatAsState(if (histSel) 1.1f else 1f, tween(200), label = "navHistory")
                                 Icon(
                                     if (histSel) Icons.AutoMirrored.Filled.ListAlt else Icons.AutoMirrored.Outlined.ListAlt,
                                     contentDescription = "History",
+                                    modifier = Modifier.scale(scale),
                                 )
                             },
                             label = { Text("History") },
@@ -166,9 +178,11 @@ class PilloMainActivity : ComponentActivity() {
                             selected = setSel,
                             onClick = { nav.navigate("settings") { launchSingleTop = true } },
                             icon = {
+                                val scale by animateFloatAsState(if (setSel) 1.1f else 1f, tween(200), label = "navSettings")
                                 Icon(
                                     if (setSel) Icons.Filled.Settings else Icons.Outlined.Settings,
                                     contentDescription = "Settings",
+                                    modifier = Modifier.scale(scale),
                                 )
                             },
                             label = { Text("Settings") },
