@@ -32,6 +32,10 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { container.settings.setThemeMode(mode) }
     }
 
+    fun setDynamicColor(enabled: Boolean) {
+        viewModelScope.launch { container.settings.setDynamicColor(enabled) }
+    }
+
     fun setClock24h(enabled: Boolean) {
         viewModelScope.launch { container.settings.setClock24h(enabled) }
     }

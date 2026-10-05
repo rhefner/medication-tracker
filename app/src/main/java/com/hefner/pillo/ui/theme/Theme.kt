@@ -1,11 +1,15 @@
 package com.hefner.pillo.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 
 val primaryDark = Color(0xFF7FDB6F)
 val errorContainerDark = Color(0xFF93000A)
@@ -50,16 +54,30 @@ private val LightColors = lightColorScheme(
 
 /**
  * Theme with explicit mode: "system" follows the OS, "dark"/"light" force.
+ *
+ * ux22 W1: when [dynamicColor] is on (and the device is Android 12+), the wallpaper-based
+ * Material You scheme replaces the hardcoded green palette; the brand scheme stays the
+ * fallback for every other case, so the toggle defaults to off and can never strand a
+ * pre-S device without a scheme.
  */
 @Composable
-fun PilloTheme(themeMode: String = "system", content: @Composable () -> Unit) {
+fun PilloTheme(
+    themeMode: String = "system",
+    dynamicColor: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     val dark = when (themeMode) {
         "dark" -> true
         "light" -> false
         else -> isSystemInDarkTheme()
     }
-    MaterialTheme(
-        colorScheme = if (dark) DarkColors else LightColors,
-        content = content,
-    )
+    val context = LocalContext.current
+    val useDynamic = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val colorScheme = when {
+        useDynamic && dark -> dynamicDarkColorScheme(context)
+        useDynamic && !dark -> dynamicLightColorScheme(context)
+        dark -> DarkColors
+        else -> LightColors
+    }
+    MaterialTheme(colorScheme = colorScheme, content = content)
 }

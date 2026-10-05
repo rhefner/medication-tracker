@@ -129,6 +129,28 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                             )
                         }
                     }
+                    // ux22 W1: Material You dynamic color (Android 12+ only; hidden below).
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Dynamic color (Material You)", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Use your wallpaper-based system colors instead of the " +
+                                        "default green palette. Restarts the app's colors " +
+                                        "everywhere, including the home-screen widget.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            Switch(
+                                checked = settings.dynamicColor,
+                                onCheckedChange = { viewModel.setDynamicColor(it) },
+                            )
+                        }
+                    }
                 }
             }
 

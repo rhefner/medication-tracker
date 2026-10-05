@@ -25,6 +25,8 @@ class SettingsStore(@Suppress("unused") private val dao: PilloDao, private val c
         val clock24h: Boolean = false,
         /** "system" | "dark" | "light". */
         val themeMode: String = "system",
+        /** ux22 W1: Material You dynamic color on Android 12+ (default off: keep brand greens). */
+        val dynamicColor: Boolean = false,
         /** Custom alarm sound; empty = system default alarm. */
         val alarmSoundUri: String = "",
         /** True once the user dismissed the first-run welcome card on Home. */
@@ -47,6 +49,7 @@ class SettingsStore(@Suppress("unused") private val dao: PilloDao, private val c
     private val KEY_THEME = stringPreferencesKey("theme_mode")
     private val KEY_SOUND = stringPreferencesKey("alarm_sound_uri")
     private val KEY_WELCOME = booleanPreferencesKey("welcome_dismissed")
+    private val KEY_DYNAMIC = booleanPreferencesKey("dynamic_color")
 
     /** Loads persisted values into memory. Call once at app start. */
     suspend fun refresh() {
@@ -60,6 +63,7 @@ class SettingsStore(@Suppress("unused") private val dao: PilloDao, private val c
             autoSnoozeInCall = prefs[KEY_IN_CALL] ?: true,
             clock24h = prefs[KEY_CLOCK24] ?: false,
             themeMode = prefs[KEY_THEME] ?: "system",
+            dynamicColor = prefs[KEY_DYNAMIC] ?: false,
             alarmSoundUri = sound,
             welcomeDismissed = prefs[KEY_WELCOME] ?: false,
         )
@@ -84,6 +88,11 @@ class SettingsStore(@Suppress("unused") private val dao: PilloDao, private val c
     suspend fun setThemeMode(mode: String) {
         require(mode in THEME_MODES) { "unknown theme mode: $mode" }
         store.edit { it[KEY_THEME] = mode }
+        refresh()
+    }
+
+    suspend fun setDynamicColor(enabled: Boolean) {
+        store.edit { it[KEY_DYNAMIC] = enabled }
         refresh()
     }
 

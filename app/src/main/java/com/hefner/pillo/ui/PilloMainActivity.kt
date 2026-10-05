@@ -74,7 +74,7 @@ class PilloMainActivity : ComponentActivity() {
             val snapshot by (settings?.flow ?: remember {
                 MutableStateFlow(SettingsStore.Snapshot())
             }).collectAsStateWithLifecycle()
-            PilloTheme(themeMode = snapshot.themeMode) {
+            PilloTheme(themeMode = snapshot.themeMode, dynamicColor = snapshot.dynamicColor) {
                 val nav = rememberNavController()
                 PilloScaffold(nav)
             }

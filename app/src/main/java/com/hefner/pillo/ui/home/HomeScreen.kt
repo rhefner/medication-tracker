@@ -44,6 +44,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.mapSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import java.time.LocalDate
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -167,6 +171,59 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.padding(12.dp),
                         )
+                    }
+                }
+            }
+            // ux22 W4: celebration moments. Day-complete fires when every non-upcoming
+            // slot today has resolved (no DUE/MISSED left) and at least one was TAKEN;
+            // the streak line joins the card at 7-day milestones (or stands alone).
+            // One-shot per day: remembered flag keyed on today's date auto-dismisses
+            // the card after 6s and blocks re-showing it that day (per-process gate).
+            run {
+                val todayKey = remember(state.streak) { LocalDate.now().toString() }
+                val dayResolved = state.groups.isNotEmpty() &&
+                    state.groups.all { g ->
+                        g.items.none { it.status == DoseUiStatus.DUE || it.status == DoseUiStatus.MISSED }
+                    } &&
+                    state.groups.any { g -> g.items.any { it.status == DoseUiStatus.TAKEN } }
+                val streakMilestone = state.streak >= 7 && state.streak % 7 == 0
+                var celebrationDismissed by rememberSaveable(todayKey) { mutableStateOf(false) }
+                val celebrationText = when {
+                    dayResolved && streakMilestone -> "🎉 Day complete! · 🔥 ${state.streak}-day streak!"
+                    dayResolved -> "🎉 Day complete!"
+                    streakMilestone -> "🔥 ${state.streak}-day streak!"
+                    else -> null
+                }
+                val celebrationVisible = celebrationText != null && !celebrationDismissed
+                val haptic = LocalHapticFeedback.current
+                LaunchedEffect(celebrationVisible) {
+                    if (celebrationVisible) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        delay(6000)
+                        celebrationDismissed = true
+                    }
+                }
+                item(key = "celebration") {
+                    AnimatedVisibility(
+                        visible = celebrationVisible,
+                        enter = scaleIn(initialScale = 0.85f, animationSpec = tween(320)) +
+                            slideInVertically(tween(320)) { it / 2 },
+                        exit = fadeOut(tween(280)) + scaleOut(targetScale = 0.9f, animationSpec = tween(280)),
+                    ) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
+                        ) {
+                            Text(
+                                celebrationText ?: "",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(14.dp),
+                            )
+                        }
                     }
                 }
             }

@@ -88,6 +88,7 @@ class AlarmActivity : ComponentActivity() {
 
     private var med by mutableStateOf<Medication?>(null)
     private var themeMode by mutableStateOf("system")
+    private var dynamicColor by mutableStateOf(false)
     private var snoozeDefault by mutableStateOf(10)
     private var autoSnoozeInCall by mutableStateOf(true)
     private var clock24h by mutableStateOf(false)
@@ -116,6 +117,7 @@ class AlarmActivity : ComponentActivity() {
             clock24h = snap.clock24h
             alarmSoundUri = snap.alarmSoundUri
             themeMode = snap.themeMode
+            dynamicColor = snap.dynamicColor
             if (autoSnoozeInCall && isInCall()) {
                 // Top Pillo complaint fixed: never block an ongoing phone call.
                 doSnooze(snoozeDefault)
@@ -131,7 +133,7 @@ class AlarmActivity : ComponentActivity() {
         expiryHandler.postDelayed(expiry, 30 * 60_000L)
 
         setContent {
-            PilloTheme(themeMode = themeMode) {
+            PilloTheme(themeMode = themeMode, dynamicColor = dynamicColor) {
                 AlarmScreen(
                     med = med,
                     slotMillis = slotMillis,

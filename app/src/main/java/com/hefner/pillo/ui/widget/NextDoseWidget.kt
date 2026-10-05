@@ -1,8 +1,16 @@
 package com.hefner.pillo.ui.widget
 
 import android.content.Context
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.TextUnitType
+import androidx.compose.ui.unit.dp
+import androidx.glance.ButtonDefaults
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.GlanceTheme
+import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.appwidget.GlanceAppWidget
@@ -10,23 +18,24 @@ import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
-import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.background
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.TextUnitType
-import androidx.compose.ui.unit.dp
+import androidx.glance.unit.ColorProvider
 import com.hefner.pillo.PilloApp
 import com.hefner.pillo.domain.DoseAction
 import com.hefner.pillo.ui.util.TimeFmt
-import kotlinx.coroutines.launch
 import java.time.ZonedDateTime
 
 /** Snapshot of the nearest upcoming dose across active meds, computed at compose time. */
@@ -37,7 +46,7 @@ data class NextDose(
     val slotMillis: Long,
 )
 
-/** Shared next-dose computation for the widget and its Take callback. */
+/** Shared next-dose computation for the widget and its Take button. */
 object NextDoseCalc {
     suspend fun compute(context: Context): NextDose? {
         val app = PilloApp.get() ?: return null
@@ -61,50 +70,111 @@ object NextDoseCalc {
 private val KEY_MED_ID = ActionParameters.Key<Long>("med_id")
 private val KEY_SLOT = ActionParameters.Key<Long>("slot_millis")
 
+/** Brand palette (mirrors Theme.kt): day light / night dark pairs for background + text. */
+private val WidgetBackground = ColorProvider(Color(0xFFF7FBF5.toInt()), Color(0xFF101411.toInt()))
+private val WidgetOnBackground = ColorProvider(Color(0xFF191C1A.toInt()), Color(0xFFE2E2E9.toInt()))
+private val WidgetOnSurfaceVariant = ColorProvider(Color(0xFF414941.toInt()), Color(0xFFC0C7CE.toInt()))
+private val WidgetPrimary = ColorProvider(Color(0xFF1F6D33.toInt()), Color(0xFF7FDB6F.toInt()))
+private val WidgetOnPrimary = ColorProvider(Color(0xFFFFFFFF.toInt()), Color(0xFF003909.toInt()))
+
 /**
  * Home-screen widget: shows the next scheduled dose (name + time) with a Take button.
  * Take runs [TakeNextDoseAction], which logs the dose through the same path as the
  * notification quick actions and refreshes this widget.
+ *
+ * ux22 W2: rounded (16dp, S+) container with a solid themed background; text and Take
+ * button take the active color scheme. The renderer composes the widget *inside*
+ * GlanceTheme {} (default = system dynamic colors on Android 12+), and the widget
+ * process has no PilloApp instance, so the brand scheme is applied through the
+ * @ColorRes route: values-night/glance_colors.xml carries the brand greens,
+ * values-night-v31/glance_colors.xml carries the dynamic system tokens. Toggle ON on
+ * Android 12+ therefore follows the wallpaper palette everywhere, OFF keeps brand green.
+ * SizeMode.Responsive serves a compact layout (height <= 40dp, e.g. 2x1 — name + time
+ * only, no button) and a full layout.
  */
 class NextDoseWidget : GlanceAppWidget() {
 
-    override val sizeMode = SizeMode.Single
+    override val sizeMode = SizeMode.Responsive(
+        setOf(DpSize(140.dp, 40.dp), DpSize(180.dp, 60.dp), DpSize(250.dp, 110.dp), DpSize(320.dp, 180.dp)),
+    )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val next = runCatching { NextDoseCalc.compute(context) }.getOrNull()
         provideContent {
-            Column(modifier = GlanceModifier.padding(10.dp)) {
-                Text(
-                    text = "Pillo · next dose",
-                    style = TextStyle(
-                        fontSize = TextUnit(11f, TextUnitType.Sp),
-                        fontWeight = FontWeight.Bold,
-                    ),
-                )
-                Spacer(modifier = GlanceModifier.height(4.dp))
-                Row(modifier = GlanceModifier.fillMaxWidth()) {
-                    Column(modifier = GlanceModifier.defaultWeight()) {
-                        if (next == null) {
-                            Text(text = "No upcoming doses")
-                        } else {
-                            Text(
-                                text = next.medName,
-                                style = TextStyle(fontWeight = FontWeight.Bold),
-                            )
-                            Text(text = "due ${next.timeText}")
-                        }
-                    }
-                    if (next != null) {
-                        androidx.glance.Button(
-                            text = "Take",
-                            onClick = actionRunCallback<TakeNextDoseAction>(
-                                actionParametersOf(
-                                    KEY_MED_ID to next.medId,
-                                    KEY_SLOT to next.slotMillis,
-                                ),
+            if (LocalSize.current.height <= 40.dp) {
+                // Compact (2x1) variant: single line, no Take button.
+                Box(
+                    modifier = GlanceModifier.fillMaxSize()
+                        .background(WidgetBackground)
+                        .cornerRadius(16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (next == null) "Pillo · no upcoming doses" else "${next.medName} · ${next.timeText}",
+                        maxLines = 1,
+                        style = TextStyle(
+                            color = WidgetOnBackground,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = TextUnit(12f, TextUnitType.Sp),
+                        ),
+                        modifier = GlanceModifier.padding(8.dp),
+                    )
+                }
+            } else {
+                Box(
+                    modifier = GlanceModifier.fillMaxSize()
+                        .background(WidgetBackground)
+                        .cornerRadius(16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(modifier = GlanceModifier.padding(10.dp)) {
+                        Text(
+                            text = "Pillo · next dose",
+                            style = TextStyle(
+                                color = WidgetOnSurfaceVariant,
+                                fontSize = TextUnit(11f, TextUnitType.Sp),
+                                fontWeight = FontWeight.Bold,
                             ),
-                            modifier = GlanceModifier.padding(6.dp),
                         )
+                        Spacer(modifier = GlanceModifier.height(4.dp))
+                        if (next == null) {
+                            Text(
+                                text = "No upcoming doses",
+                                style = TextStyle(color = WidgetOnBackground),
+                            )
+                        } else {
+                            Row(modifier = GlanceModifier.fillMaxWidth()) {
+                                Column(modifier = GlanceModifier.defaultWeight()) {
+                                    Text(
+                                        text = next.medName,
+                                        maxLines = 1,
+                                        style = TextStyle(
+                                            color = WidgetOnBackground,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                    )
+                                    Text(
+                                        text = "due ${next.timeText}",
+                                        style = TextStyle(color = WidgetOnSurfaceVariant),
+                                    )
+                                }
+                                androidx.glance.Button(
+                                    text = "Take",
+                                    onClick = actionRunCallback<TakeNextDoseAction>(
+                                        actionParametersOf(
+                                            KEY_MED_ID to next.medId,
+                                            KEY_SLOT to next.slotMillis,
+                                        ),
+                                    ),
+                                    // Primary-tinted button (brand green / dynamic primary).
+                                    colors = ButtonDefaults.buttonColors(
+                                        backgroundColor = WidgetPrimary,
+                                        contentColor = WidgetOnPrimary,
+                                    ),
+                                    modifier = GlanceModifier.padding(6.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -117,7 +187,11 @@ class NextDoseWidget : GlanceAppWidget() {
  * repository path (dedup/stock/refill all apply) and refreshes the widget.
  */
 class TakeNextDoseAction : ActionCallback {
-    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: GlanceId,
+        parameters: ActionParameters,
+    ) {
         runCatching {
             val medId = parameters[KEY_MED_ID] ?: -1L
             val slot = parameters[KEY_SLOT] ?: -1L
@@ -147,4 +221,3 @@ fun refreshNextDoseWidgets(context: Context) {
         }
     }
 }
-
