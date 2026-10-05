@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.Warning
@@ -35,6 +36,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -120,13 +122,14 @@ fun HomeScreen(
         state.groups.any { g -> g.items.any { it.status == DoseUiStatus.TAKEN } }
     val streakMilestone = state.streak >= 7 && state.streak % 7 == 0
     var celebrationDismissed by rememberSaveable(todayKey) { mutableStateOf(false) }
-    val celebrationText = when {
-        dayResolved && streakMilestone -> "🎉 Day complete! · 🔥 ${state.streak}-day streak!"
-        dayResolved -> "🎉 Day complete!"
+    // ux28 C3a: title/subtitle split for the welcome-card-parity restyle.
+    val celebrationTitle = when {
+        dayResolved -> "Day complete!"
         streakMilestone -> "🔥 ${state.streak}-day streak!"
         else -> null
     }
-    val celebrationVisible = celebrationText != null && !celebrationDismissed
+    val celebrationSub = if (dayResolved && streakMilestone) "🔥 ${state.streak}-day streak!" else null
+    val celebrationVisible = celebrationTitle != null && !celebrationDismissed
     val celebrationHaptic = LocalHapticFeedback.current
     LaunchedEffect(celebrationVisible) {
         if (celebrationVisible) {
@@ -225,10 +228,16 @@ fun HomeScreen(
             // the streak line joins the card at 7-day milestones (or stands alone).
             // One-shot per day: remembered flag keyed on today's date auto-dismisses
             // the card after 6s and blocks re-showing it that day (per-process gate).
-            if (celebrationText != null) {
+            // ux28 C3a: gated on celebrationVisible so the slot fully collapses after
+            // the 6s dismiss (no empty ghost slot); ux28 C3b: welcome-card parity —
+            // primaryContainer wash, leading Celebration icon, headlineSmall SemiBold
+            // title + bodyMedium subtitle, entrance anim ids reused from welcome.
+            if (celebrationVisible) {
                 item(key = "celebration") {
+                    var celebrationAnimVisible by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit) { celebrationAnimVisible = true }
                     AnimatedVisibility(
-                        visible = celebrationVisible,
+                        visible = celebrationAnimVisible,
                         enter = scaleIn(initialScale = 0.85f, animationSpec = tween(320)) +
                             slideInVertically(tween(320)) { it / 2 },
                         exit = fadeOut(tween(280)) + scaleOut(targetScale = 0.9f, animationSpec = tween(280)),
@@ -240,12 +249,31 @@ fun HomeScreen(
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             ),
                         ) {
-                            Text(
-                                celebrationText ?: "",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
+                            Row(
                                 modifier = Modifier.padding(14.dp),
-                            )
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Default.Celebration,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(end = 12.dp).size(28.dp),
+                                )
+                                Column {
+                                    Text(
+                                        celebrationTitle ?: "",
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    if (celebrationSub != null) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            celebrationSub,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -298,10 +326,12 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 StatusBadge("PRN", MaterialTheme.colorScheme.outline)
-                                TextButton(
+                                // ux28 C4: one filled element owns the row — the log
+                                // action is now a FilledTonalButton, not tertiary text.
+                                FilledTonalButton(
                                     onClick = { viewModel.takePrn(med) },
                                     modifier = Modifier.heightIn(min = 48.dp),
-                                ) { Text("Log dose") }
+                                ) { Text("+ Log dose") }
                                 IconButton(onClick = { onEditMed(med.id) }, modifier = Modifier.size(48.dp)) {
                                     Icon(Icons.Default.Edit, contentDescription = "Edit medication")
                                 }

@@ -105,9 +105,11 @@ class NextDoseWidget : GlanceAppWidget() {
             if (LocalSize.current.height <= 40.dp) {
                 // Compact (2x1) variant: single line, no Take button.
                 Box(
-                    modifier = GlanceModifier.fillMaxSize()
-                        .background(WidgetBackground)
-                        .cornerRadius(16.dp),
+                    // ux28 C2: cornerRadius BEFORE background — Glance clips the
+                    // background to the corner shape only in that order (else square corners).
+                    GlanceModifier.fillMaxSize()
+                        .cornerRadius(16.dp)
+                        .background(WidgetBackground),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -123,9 +125,11 @@ class NextDoseWidget : GlanceAppWidget() {
                 }
             } else {
                 Box(
-                    modifier = GlanceModifier.fillMaxSize()
-                        .background(WidgetBackground)
-                        .cornerRadius(16.dp),
+                    // ux28 C2: cornerRadius BEFORE background — Glance clips the
+                    // background to the corner shape only in that order (else square corners).
+                    GlanceModifier.fillMaxSize()
+                        .cornerRadius(16.dp)
+                        .background(WidgetBackground),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(modifier = GlanceModifier.padding(10.dp)) {

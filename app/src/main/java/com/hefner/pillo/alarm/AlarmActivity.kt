@@ -33,7 +33,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -63,7 +62,6 @@ import androidx.lifecycle.lifecycleScope
 import com.hefner.pillo.PilloApp
 import com.hefner.pillo.domain.DoseAction
 import com.hefner.pillo.domain.Medication
-import com.hefner.pillo.ui.theme.errorContainerDark
 import com.hefner.pillo.ui.util.MedIcons
 import com.hefner.pillo.ui.theme.PilloTheme
 import com.hefner.pillo.ui.util.TimeFmt
@@ -282,23 +280,23 @@ private fun AlarmScreen(
     onSnooze: (Int) -> Unit,
 ) {
     val time = TimeFmt.format(slotMillis, clock24h)
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                // ux21 V1: theme-aware start — surfaceVariant is a soft grey-green in
-                // light and a deep slate in dark, so the wash reads in BOTH themes.
-                Brush.verticalGradient(
-                    listOf(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.background),
-                ),
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
+    // ux28 C1b: one honest elapsed line under the clock. The big clock shows the SLOT
+    // time, so this says how overdue that slot is instead of repeating the clock.
+    val overdueMin = ((System.currentTimeMillis() - slotMillis) / 60_000L).coerceAtLeast(0L)
+    val dueLabel = when {
+        overdueMin < 1 -> "Due now"
+        overdueMin < 60 -> "Due $overdueMin min ago"
+        else -> "Due ${overdueMin / 60} h ${overdueMin % 60} min ago"
+    }
+    // ux28 C1a: only the identity block (icon, name, strength, clock) scrolls now —
+    // Take/Skip + snooze are pinned in a fixed bottom block, so they can never
+    // scroll off-screen with long content or large font scale.
+    Column(modifier = Modifier.fillMaxSize()) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
             modifier = Modifier
-                .fillMaxWidth()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(28.dp),
         ) {
@@ -317,6 +315,8 @@ private fun AlarmScreen(
                 animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Reverse),
                 label = "medPulseScale",
             )
+            // ux28 C1d: theme-aware circle (was hardcoded errorContainerDark + White,
+            // which read as a muddy brick in light theme).
             Box(
                 modifier = Modifier
                     .size(96.dp)
@@ -325,19 +325,21 @@ private fun AlarmScreen(
                         scaleX = pulseScale
                         scaleY = pulseScale
                     }
-                    .background(errorContainerDark, CircleShape),
+                    .background(
+                        MaterialTheme.colorScheme.errorContainer,
+                        CircleShape,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     MedIcons.icon(med?.iconKey ?: "pill"),
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.size(56.dp),
                 )
             }
+            // ux28 C1c: 8/16dp spacer rhythm (was cramped 4-6dp between name/strength/time).
             Spacer(Modifier.height(24.dp))
-            Text("Time for your meds", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp)
-            Spacer(Modifier.height(8.dp))
             Text(
                 med?.name ?: "Medication",
                 color = MaterialTheme.colorScheme.onBackground,
@@ -345,22 +347,31 @@ private fun AlarmScreen(
                 fontWeight = FontWeight.Bold,
             )
             if (med != null && (med.strength.isNotBlank() || med.amount.isNotBlank())) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     listOf(med.strength, med.amount).filter { it.isNotBlank() }.joinToString(" · "),
                     color = MaterialTheme.colorScheme.onBackground,
                     fontSize = 18.sp,
                 )
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(16.dp))
             Text(
                 time,
                 color = MaterialTheme.colorScheme.onBackground,
                 fontSize = 56.sp,
                 fontWeight = FontWeight.Black,
             )
-
-            Spacer(Modifier.height(36.dp))
+            Spacer(Modifier.height(8.dp))
+            Text(
+                dueLabel,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // ux28 C1a: pinned action dock — status line, Take/Skip, snooze pills.
+        Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
+            Text("Time for your meds", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp)
+            Spacer(Modifier.height(16.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(
                     onClick = onSkip,
@@ -376,7 +387,7 @@ private fun AlarmScreen(
                     ),
                 ) { Text("Taken", fontSize = 18.sp) }
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
             Text("Snooze for…", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp)
             Spacer(Modifier.height(8.dp))
             // ux23 X4: the pills read as controls now — filled pills (secondaryContainer;
