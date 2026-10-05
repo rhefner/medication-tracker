@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -48,10 +50,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.domain.DoseAction
-import com.hefner.pillo.ui.util.MedIcons
+import com.hefner.pillo.ui.components.MedIconChip
 import com.hefner.pillo.ui.util.StatusBadge
 import com.hefner.pillo.ui.util.TimeFmt
 import java.time.DayOfWeek
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -109,17 +112,28 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Month header
+            // Month header — ux27 B2c: 'Today' chip beside the month title jumps
+            // back to the current month; ux27 B2d: nextMonth is future-bound (VM).
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     IconButton(onClick = { viewModel.prevMonth() }) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous month")
                     }
-                    Text(state.month.format(monthFmt), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        state.month.format(monthFmt),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (state.month != YearMonth.from(state.today)) {
+                        AssistChip(
+                            onClick = { viewModel.goToday() },
+                            label = { Text("Today") },
+                        )
+                    }
                     IconButton(onClick = { viewModel.nextMonth() }) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next month")
                     }
@@ -142,9 +156,11 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                 }
             }
 
-            // Day grid — ux24 Y2: heat-tint under the number (primary alpha ramp on
-            // taken/total) instead of 3 truncated dots; today is a filled
-            // secondaryContainer disc, distinct from selected (primaryContainer) and empty.
+            // Day grid — ux27 B2a: the whole weight(1f)×aspectRatio cell is the tap
+            // target (clickable on the outer Box, padding inside) with a 48dp floor,
+            // so the hit box can never shrink below 48dp. ux27 B2b: heat is now a
+            // small dot BELOW the day number (alpha ramp kept) so it can't collide
+            // with the today (secondaryContainer) / selected (primaryContainer) fills.
             val rows = (state.leadingBlanks + state.days.size + 6) / 7
             items((0 until rows).toList()) { row ->
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -159,34 +175,51 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                             modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(1f)
-                                .padding(2.dp)
+                                .heightIn(min = 48.dp)
                                 .then(
                                     if (day != null) {
+                                        Modifier.clickable { viewModel.select(day.date) }
+                                    } else {
                                         Modifier
-                                            .background(
-                                                when {
-                                                    day.date == state.selected ->
-                                                        MaterialTheme.colorScheme.primaryContainer
-                                                    isToday ->
-                                                        MaterialTheme.colorScheme.secondaryContainer
-                                                    heatAlpha > 0f ->
-                                                        MaterialTheme.colorScheme.primary.copy(alpha = heatAlpha)
-                                                    else -> Color.Transparent
-                                                },
-                                                CircleShape,
-                                            )
-                                            .clickable { viewModel.select(day.date) }
-                                    } else Modifier,
+                                    },
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (day != null) {
-                                Text(
-                                    day.date.dayOfMonth.toString(),
-                                    fontSize = 13.sp,
-                                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(2.dp)
+                                        .background(
+                                            when {
+                                                day.date == state.selected ->
+                                                    MaterialTheme.colorScheme.primaryContainer
+                                                isToday ->
+                                                    MaterialTheme.colorScheme.secondaryContainer
+                                                else -> Color.Transparent
+                                            },
+                                            CircleShape,
+                                        ),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    Text(
+                                        day.date.dayOfMonth.toString(),
+                                        fontSize = 13.sp,
+                                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    if (heatAlpha > 0f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.dp)
+                                                .background(
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = heatAlpha),
+                                                    CircleShape,
+                                                ),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -250,13 +283,7 @@ private fun SlotRow(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                MedIcons.icon(slot.med.iconKey),
-                contentDescription = MedIcons.label(slot.med.iconKey),
-                tint = Color(slot.med.colorArgb.toInt()).takeIf { c -> c.alpha > 0f }
-                    ?: MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(end = 10.dp),
-            )
+            MedIconChip(slot.med.iconKey, slot.med.colorArgb)
             Column(modifier = Modifier.weight(1f)) {
                 Text(slot.med.name, fontWeight = FontWeight.SemiBold)
                 Text(

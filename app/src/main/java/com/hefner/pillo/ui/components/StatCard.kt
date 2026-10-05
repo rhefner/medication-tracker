@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -16,19 +19,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
- * ux26 A1: shared adherence/streak stat card, used on Home (summary card, with the
- * Today ring beside it) and on History (standalone). Identical labels and count-up
- * on both screens (percent tween 800, streak tween 600) and ONE tint rule:
- * a 7+ day streak tints the card primaryContainer, otherwise surface (default).
+ * ux26 A1: shared adherence/streak stat card, used on Home (summary card) and on
+ * History (standalone). Identical labels and count-up on both screens (percent
+ * tween 800, streak tween 600) and ONE tint rule: a 7+ day streak tints the card
+ * primaryContainer, otherwise surface (default).
+ *
+ * ux27 B1: [twoRow] (Home) stacks the zones into two rows instead of one crowded
+ * Row: Row1 = leading slot + ring, Row2 = Adherence % + streak. Percent and streak
+ * texts are maxLines=1 + Ellipsis so big numbers can never clip.
  */
 @Composable
 fun StatCard(
     percent: Int,
     streak: Int,
     modifier: Modifier = Modifier,
+    twoRow: Boolean = false,
     leading: (@Composable RowScope.() -> Unit)? = null,
     ring: (@Composable () -> Unit)? = null,
 ) {
@@ -58,14 +67,7 @@ fun StatCard(
             },
         ),
     ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            if (leading != null) {
-                leading()
-            }
+        val statsRow: @Composable RowScope.() -> Unit = {
             Column(modifier = Modifier.weight(1f)) {
                 Text("Adherence", style = MaterialTheme.typography.labelMedium)
                 Text(
@@ -73,6 +75,7 @@ fun StatCard(
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Column(
@@ -85,10 +88,47 @@ fun StatCard(
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (ring != null) {
-                ring()
+        }
+        if (twoRow && (leading != null || ring != null)) {
+            // ux27 B1: two-row variant — leading + ring on top, stats underneath.
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    if (leading != null) {
+                        leading()
+                    }
+                    if (ring != null) {
+                        ring()
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    statsRow()
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                if (leading != null) {
+                    leading()
+                }
+                statsRow()
+                if (ring != null) {
+                    ring()
+                }
             }
         }
     }

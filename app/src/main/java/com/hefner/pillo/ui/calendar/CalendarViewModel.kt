@@ -128,9 +128,18 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
         selected.value = month.value.atDay(1)
     }
 
+    /** ux27 B2d: forward nav is future-bound — never past current month + 12. */
     fun nextMonth() {
-        month.value = month.value.plusMonths(1)
+        val next = month.value.plusMonths(1)
+        if (next.isAfter(YearMonth.now().plusMonths(12))) return
+        month.value = next
         selected.value = month.value.atDay(1)
+    }
+
+    /** ux27 B2c: 'Today' chip jump — back to the current month, today selected. */
+    fun goToday() {
+        month.value = YearMonth.now()
+        selected.value = LocalDate.now()
     }
 
     fun select(date: LocalDate) {

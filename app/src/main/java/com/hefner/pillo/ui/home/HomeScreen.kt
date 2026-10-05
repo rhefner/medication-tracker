@@ -59,9 +59,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -73,8 +71,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hefner.pillo.ui.components.MedIconChip
 import com.hefner.pillo.ui.components.StatCard
-import com.hefner.pillo.ui.util.MedIcons
 import com.hefner.pillo.ui.util.StatusBadge
 import com.hefner.pillo.ui.util.TimeFmt
 
@@ -260,13 +258,16 @@ fun HomeScreen(
                     percent = state.percent,
                     streak = state.streak,
                     modifier = Modifier.fillMaxWidth(),
+                    twoRow = true,
                     leading = {
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text("Next alarm", style = MaterialTheme.typography.labelMedium)
                             Text(
                                 state.nextLabel ?: "None scheduled",
                                 fontWeight = FontWeight.SemiBold,
                                 style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     },
@@ -285,13 +286,7 @@ fun HomeScreen(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                MedIcons.icon(med.iconKey),
-                                contentDescription = MedIcons.label(med.iconKey),
-                                tint = Color(med.colorArgb.toInt()).takeIf { c -> c.alpha > 0f }
-                                    ?: MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(end = 10.dp),
-                            )
+                            MedIconChip(med.iconKey, med.colorArgb, dimmed = false)
                             Column(modifier = Modifier.weight(1f, fill = false)) {
                                 Text(med.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 if (med.strength.isNotBlank()) {
@@ -444,16 +439,10 @@ private fun DoseRow(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Pizzazz (ux20 T1): the icon dims as the dose completes.
+            // ux27 B4: icon sits on a MedIconChip; when the dose is done the WHOLE
+            // chip dims to .6 alpha (luminance/alpha-safe tint handled inside).
             val done = dose.status == DoseUiStatus.TAKEN || dose.status == DoseUiStatus.LATE
-            val iconAlpha by animateFloatAsState(if (done) 0.6f else 1f, tween(300), label = "doseIconAlpha")
-            Icon(
-                MedIcons.icon(dose.med.iconKey),
-                contentDescription = MedIcons.label(dose.med.iconKey),
-                tint = Color(dose.med.colorArgb.toInt()).takeIf { c -> c.alpha > 0f }
-                    ?: MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(end = 10.dp).graphicsLayer { alpha = iconAlpha },
-            )
+            MedIconChip(dose.med.iconKey, dose.med.colorArgb, dimmed = done)
             Column(modifier = Modifier.weight(1f, fill = false)) {
                 Text(dose.med.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val sub = listOf(

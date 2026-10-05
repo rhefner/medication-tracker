@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -41,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -191,6 +193,9 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                     com.hefner.pillo.domain.DoseAction.SNOOZED -> "Snoozed" to MaterialTheme.colorScheme.tertiary
                     com.hefner.pillo.domain.DoseAction.EXPIRED -> "Expired" to MaterialTheme.colorScheme.error
                 }
+                // ux27 B3: mirror Home's DoseRow — stripe + weight(1f) text column
+                // (name/sub-line maxLines=1 + Ellipsis) + a fixed 132dp-min action
+                // slot so Undo+badge can never squeeze the name on ~360dp screens.
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
@@ -206,16 +211,32 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                                 .background(color),
                         )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(row.log.medName, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                row.log.medName,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                             Text(
                                 "${row.dayLabel} · ${row.timeLabel}" + if (row.log.prn) " · PRN" else "",
                                 style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        if (row.log.scheduledAt > 0) {
-                            TextButton(onClick = { viewModel.undo(row.log) }) { Text("Undo") }
+                        Row(
+                            modifier = Modifier.widthIn(min = 132.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (row.log.scheduledAt > 0) {
+                                TextButton(
+                                    onClick = { viewModel.undo(row.log) },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) { Text("Undo") }
+                            }
+                            StatusBadge(label, color)
                         }
-                        StatusBadge(label, color)
                     }
                 }
             }

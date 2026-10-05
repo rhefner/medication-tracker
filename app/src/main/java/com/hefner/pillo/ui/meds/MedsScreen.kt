@@ -43,7 +43,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,7 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.hefner.pillo.ui.util.MedIcons
+import com.hefner.pillo.ui.components.MedIconChip
 import com.hefner.pillo.ui.util.StatusBadge
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -201,13 +200,7 @@ private fun MedRowCard(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                MedIcons.icon(med.iconKey),
-                contentDescription = MedIcons.label(med.iconKey),
-                tint = Color(med.colorArgb.toInt()).takeIf { c -> c.alpha > 0f }
-                    ?: MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(end = 10.dp),
-            )
+            MedIconChip(med.iconKey, med.colorArgb)
             Column(modifier = Modifier.weight(1f, fill = false)) {
                 Text(med.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val sub = listOfNotNull(med.strength, med.amount, row.scheduleSummary)
