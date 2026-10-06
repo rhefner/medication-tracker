@@ -1,0 +1,26 @@
+[
+ {
+  "issue": "Refill flow is a dead end: tapping the refill card lands at the TOP of the editor form, not at the stock fields",
+  "severity": "high",
+  "evidence": "HomeScreen refill card (clickable -> onEditMed) jumps to MedEditScreen where Supply (Units left / Refill at) is the LAST SectionCard in a scrollable Column, below Name/Strength/Notes/Color/Icon/Schedule. No auto-scroll, no focus request, no highlight; keyboardOptions never used so stock fields lack a numeric keypad. 'Refill at' gives no order-quantity guidance.",
+  "fix": "Route refill taps with a focus hint (onEditMed(id, focus=STOCK) or nav arg): auto-scroll the form to the Supply card, requestFocus + select-all on 'Units left', numeric keyboard on both stock fields, and a hint like 'Order ~N to refill' under 'Refill at'. ~45-60 min, pure Compose (LaunchedEffect + rememberLazyListState/scrollTo + FocusRequester)."
+ },
+ {
+  "issue": "A MISSED dose is pixel-identical to a DUE one; the red 'Missed' chip is unreachable dead code",
+  "severity": "high",
+  "evidence": "HomeScreen: DoseRow `pending = DUE || MISSED`; DoseActionsBlock swaps in ONE overlapping Box (widthIn(132.dp), CenterEnd) — pending layer shows Take/Skip, resolved layer (Undo+StatusChip) only when !pending, and even there Undo guards on listOf(TAKEN,LATE,SKIPPED). So MISSED renders Take/Skip only; the StatusChip 'Missed'->error mapping (line ~709) can never render. Users can't glance-scan which dose is overdue; nothing signals 'you're late'.",
+  "fix": "Treat MISSED distinctly: keep Take/Skip but add an error-tinted StatusBadge('Missed') in the slot (or a second 132dp slot to avoid squeeze) and relabel Take->'Take now' when late. Rewire/remove the dead StatusChip branch. ~30-40 min."
+ },
+ {
+  "issue": "Reminder-time chips are remove-only; tap silently deletes and editing requires remove+re-add from a dial stuck at 12:00",
+  "severity": "medium",
+  "evidence": "MedEditScreen (ux29 D2c): AssistChip onClick = `times - t` (destructive one-tap remove, no confirm/undo; Close icon overlaps the same tap target). TimePicker always opens at 12:00 — rememberTimePickerState(12, 0, …) hard-codes initial hour/minute, ignoring the edited time and even the last-added one. Editing 8:00 to 9:00 means deleting, reopening a 12:00 dial, and re-picking.",
+  "fix": "Split the gesture: chip body tap opens the TimePicker pre-filled to that time (initialHour/Minute from the chip) and replaces it on Add; Close icon removes. Prefill the '+ Add time' picker with the last-added time, and give the chip a contentDescription naming the time. ~40-50 min."
+ },
+ {
+  "issue": "Interval schedule has raw 'Days' text entry and a hard-coded today anchor",
+  "severity": "medium",
+  "evidence": "MedEditScreen INTERVAL branch: label 'Repeat every N days (starting today)' + OutlinedTextField labeled 'Days' (width 140dp). No preset chips/stepper for the interval, and no way to choose a start/anchor date — 'starting today' is baked into the copy, so a med that should start Monday cannot be set up.",
+  "fix": "Add 1/2/3/7-day FilterChip presets (or a +/- stepper) for the interval, and an anchor-date row that opens a Material3 DatePickerDialog, with a 'Next: Wed 8:00 AM' preview line under both. ~45-60 min, pure Compose."
+ }
+]

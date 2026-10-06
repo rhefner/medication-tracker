@@ -82,7 +82,7 @@ import com.hefner.pillo.ui.util.TimeFmt
 @Composable
 fun HomeScreen(
     onAddMed: () -> Unit,
-    onEditMed: (Long) -> Unit,
+    onEditMed: (Long, String?) -> Unit,
     onOpenMeds: () -> Unit,
     showOnboarding: Boolean,
     needNotif: Boolean,
@@ -213,7 +213,7 @@ fun HomeScreen(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onEditMed(med.id) },
+                            .clickable { onEditMed(med.id, "stock") },
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -406,7 +406,7 @@ fun HomeScreen(
                                     onClick = { viewModel.takePrn(med) },
                                     modifier = Modifier.heightIn(min = 48.dp),
                                 ) { Text("+ Log dose") }
-                                IconButton(onClick = { onEditMed(med.id) }, modifier = Modifier.size(48.dp)) {
+                                IconButton(onClick = { onEditMed(med.id, null) }, modifier = Modifier.size(48.dp)) {
                                     Icon(Icons.Default.Edit, contentDescription = "Edit medication")
                                 }
                             }
@@ -423,7 +423,7 @@ fun HomeScreen(
                         onTake = { viewModel.take(dose.med, dose.slotMillis) },
                         onSkip = { viewModel.skip(dose.med, dose.slotMillis) },
                         onUndo = { viewModel.undo(dose.med.id, dose.slotMillis) },
-                        onOpen = { onEditMed(dose.med.id) },
+                        onOpen = { onEditMed(dose.med.id, null) },
                     )
                 }
             }
@@ -620,8 +620,12 @@ private fun DoseActionsBlock(
     onSkip: () -> Unit,
     onUndo: () -> Unit,
 ) {
+    // ux32 G2: MISSED gets its own look — badge + 'Take now' in the pending
+    // layer; the slot widens to 150dp only there so the pair never squeezes.
     Box(
-        modifier = Modifier.widthIn(min = 132.dp),
+        modifier = Modifier.widthIn(
+            min = if (status == DoseUiStatus.MISSED) 150.dp else 132.dp,
+        ),
         contentAlignment = Alignment.CenterEnd,
     ) {
         AnimatedVisibility(
@@ -629,15 +633,27 @@ private fun DoseActionsBlock(
             enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.9f, animationSpec = tween(200)),
             exit = fadeOut(tween(200)) + scaleOut(targetScale = 0.9f, animationSpec = tween(200)),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(
-                    onClick = onTake,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text("Take") }
-                TextButton(
-                    onClick = onSkip,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text("Skip") }
+            Column(horizontalAlignment = Alignment.End) {
+                if (status == DoseUiStatus.MISSED) {
+                    // Non-interactive glance cue: a MISSED slot must read as
+                    // overdue at a scan, not pixel-identical to a fresh DUE one.
+                    Text(
+                        "Missed",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(bottom = 2.dp),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = onTake,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text(if (status == DoseUiStatus.MISSED) "Take now" else "Take") }
+                    TextButton(
+                        onClick = onSkip,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Skip") }
+                }
             }
         }
         AnimatedVisibility(
@@ -650,6 +666,10 @@ private fun DoseActionsBlock(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                // ux32 G2: the resolved layer is now reached by ONE guard —
+                // Undo's own status list. (StatusChip/'Missed' badge lived only in
+                // the never-reachable !pending MISSED branch, so it moved into the
+                // pending layer above; MISSED never renders this layer.)
                 if (status in listOf(DoseUiStatus.TAKEN, DoseUiStatus.LATE, DoseUiStatus.SKIPPED)) {
                     TextButton(
                         onClick = onUndo,

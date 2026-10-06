@@ -205,7 +205,7 @@ class PilloMainActivity : ComponentActivity() {
                 composable("home") {
                     HomeScreen(
                         onAddMed = { nav.navigate("edit?medId=0") },
-                        onEditMed = { id -> nav.navigate("edit?medId=$id") },
+                        onEditMed = { id, focus -> nav.navigate(if (focus == null) "edit?medId=$id" else "edit?medId=$id&focus=$focus") },
                         onOpenMeds = { nav.navigate("meds") { launchSingleTop = true } },
                         showOnboarding = !permsGranted,
                         needNotif = needNotif,
@@ -224,11 +224,15 @@ class PilloMainActivity : ComponentActivity() {
                     )
                 }
                 composable(
-                    route = "edit?medId={medId}",
-                    arguments = listOf(navArgument("medId") { defaultValue = "0" }),
+                    route = "edit?medId={medId}&focus={focus}",
+                    arguments = listOf(
+                        navArgument("medId") { defaultValue = "0" },
+                        navArgument("focus") { defaultValue = "" },
+                    ),
                 ) { entry ->
                     val medId = entry.arguments?.getString("medId")?.toLongOrNull() ?: 0L
-                    MedEditScreen(medId = medId, onDone = { nav.popBackStack() })
+                    val focus = entry.arguments?.getString("focus")?.takeIf { it.isNotBlank() }
+                    MedEditScreen(medId = medId, focus = focus, onDone = { nav.popBackStack() })
                 }
                 composable("calendar") { CalendarScreen() }
                 composable("meds") { MedsScreen(onEditMed = { id -> nav.navigate("edit?medId=$id") }) }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.AlertDialog
@@ -33,10 +34,14 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -45,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,11 +60,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,7 +76,10 @@ import com.hefner.pillo.domain.ScheduleType
 import com.hefner.pillo.ui.util.MedIcons
 import com.hefner.pillo.ui.util.TimeFmt
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
 
 /** saveError messages that belong to a specific field, so the inline error renders there. */
 private val FieldErrorMessages = setOf(
@@ -77,7 +89,7 @@ private val FieldErrorMessages = setOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MedEditScreen(medId: Long, onDone: () -> Unit) {
+fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
     val vm: MedEditViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
         factory = remember { MedEditViewModelFactory(medId) },
     )
@@ -88,7 +100,27 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
     LaunchedEffect(saved) { if (saved) onDone() }
 
     var showTimePicker by remember { mutableStateOf(false) }
+    // ux32 G3: null = adding a new time; non-null = editing that existing chip.
+    var editingTime by remember { mutableStateOf<LocalTime?>(null) }
+    var pickerInitial by remember { mutableStateOf<LocalTime?>(null) }
     var pendingDelete by remember { mutableStateOf(false) }
+    // ux32 G4: interval start-date anchor picker.
+    var showDatePicker by remember { mutableStateOf(false) }
+    val anchorDate = (form.anchorEpochDay?.let { LocalDate.ofEpochDay(it) } ?: LocalDate.now())
+
+    // ux32 G1: refill deep-link — when routed with focus=stock, scroll to the
+    // Supply card and focus 'Units left' once the form finishes loading.
+    val formScroll = rememberScrollState()
+    val stockFocus = remember { FocusRequester() }
+    var focusDone by remember { mutableStateOf(false) }
+    LaunchedEffect(form.loaded) {
+        if (form.loaded && focus == "stock" && !focusDone) {
+            focusDone = true
+            delay(250)
+            formScroll.animateScrollTo(formScroll.maxValue)
+            if (form.stockEnabled) runCatching { stockFocus.requestFocus() }
+        }
+    }
 
     // Back must not silently drop edits: when the form differs from the loaded
     // snapshot, system Back / top-bar Cancel ask first.
@@ -150,7 +182,7 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
                 .fillMaxSize()
                 .padding(padding)
                 .padding(horizontal = 16.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(formScroll),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // ux23 X1a: fields group into section cards instead of one flat 12dp column.
@@ -259,10 +291,16 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
                     )
                     else -> {
                         Text("Reminder times", style = MaterialTheme.typography.titleSmall)
-                        // ux29 D2c: reminder times as dismissible AssistChips +
-                        // filled-tonal add pill (was Text + 'Remove' TextButton rows).
+                        // ux29 D2c → ux32 G3: chip body tap now EDITs the time
+                        // (picker prefilled) instead of silently deleting it; only
+                        // the trailing Close icon removes. '+ Add time' prefills the
+                        // picker with the last-added time (or 8:00).
                         FilledTonalButton(
-                            onClick = { showTimePicker = true },
+                            onClick = {
+                                editingTime = null
+                                pickerInitial = form.times.maxOrNull() ?: LocalTime.of(8, 0)
+                                showTimePicker = true
+                            },
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) { Text("+ Add time") }
                         Row(
@@ -270,17 +308,32 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                         ) {
                             form.times.sorted().forEach { t ->
+                                val label = TimeFmt.format(t, settings.clock24h)
                                 AssistChip(
                                     onClick = {
-                                        vm.update { it.copy(times = it.times - t) }
+                                        editingTime = t
+                                        pickerInitial = t
+                                        showTimePicker = true
                                     },
-                                    label = { Text(TimeFmt.format(t, settings.clock24h)) },
+                                    label = { Text(label) },
                                     trailingIcon = {
-                                        Icon(
-                                            Icons.Default.Close,
-                                            contentDescription = "Remove time",
-                                            modifier = Modifier.size(16.dp),
-                                        )
+                                        // ux32 G3: remove lives ONLY on the icon, so
+                                        // chip-tap and remove are distinct gestures.
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .semantics { contentDescription = "Remove $label" }
+                                                .clickable {
+                                                    vm.update { it.copy(times = it.times - t) }
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Close,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
                                     },
                                 )
                             }
@@ -346,15 +399,70 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
                             if (form.days.isEmpty()) InlineErrorRow("Pick at least one day")
                         }
                         if (form.scheduleType == ScheduleType.INTERVAL) {
-                            Text("Repeat every N days (starting today)", style = MaterialTheme.typography.titleSmall)
+                            // ux32 G4: preset chips + anchor-date picker; the raw
+                            // 'Days' entry stays for values outside the presets.
+                            Text("Repeat every N days", style = MaterialTheme.typography.titleSmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("1", "2", "3", "7").forEach { n ->
+                                    FilterChip(
+                                        selected = form.daysText.trim() == n,
+                                        onClick = { vm.update { it.copy(daysText = n) } },
+                                        label = { Text("${n}d") },
+                                    )
+                                }
+                            }
                             OutlinedTextField(
                                 value = form.daysText,
-                                onValueChange = { v -> vm.update { it.copy(daysText = v) } },
+                                onValueChange = { v ->
+                                    val digits = v.filter { ch -> ch.isDigit() }.take(3)
+                                    vm.update { f -> f.copy(daysText = if (digits.isBlank()) "0" else digits) }
+                                },
                                 label = { Text("Days") },
                                 modifier = Modifier.width(140.dp),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 isError = err == "Invalid interval length",
                             )
                             if (err == "Invalid interval length") InlineErrorRow(err)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Starts", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "Each interval restarts from " +
+                                            anchorDate.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showDatePicker = true },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.CalendarMonth,
+                                        contentDescription = "Change start date",
+                                    )
+                                }
+                            }
+                            val nDays = form.daysText.trim().toIntOrNull() ?: 0
+                            if (nDays > 0 && form.times.isNotEmpty()) {
+                                val next = generateSequence(0) { it + 1 }
+                                    .take(64)
+                                    .map { anchorDate.plusDays((it.toLong() * nDays)) }
+                                    .firstOrNull { !it.isBefore(LocalDate.now()) }
+                                if (next != null) {
+                                    Text(
+                                        "Next: ${next.format(DateTimeFormatter.ofPattern("EEE MMM d"))} · " +
+                                            TimeFmt.format(form.times.min(), settings.clock24h),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -393,7 +501,11 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
                             value = form.stockText,
                             onValueChange = { v -> vm.update { it.copy(stockText = v) } },
                             label = { Text("Units left") },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(stockFocus),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             isError = err == "Invalid stock count",
                         )
                         OutlinedTextField(
@@ -401,6 +513,8 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
                             onValueChange = { v -> vm.update { it.copy(thresholdText = v) } },
                             label = { Text("Refill at") },
                             modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             isError = err == "Invalid refill threshold",
                         )
                     }
@@ -447,22 +561,49 @@ fun MedEditScreen(medId: Long, onDone: () -> Unit) {
     }
 
     if (showTimePicker) {
-        // ux29 D3: rememberTimePickerState's is24Hour param is NOT deprecated in
-        // material3 1.3.1 (single overload (initialHour, initialMinute, is24Hour);
-        // verified via javap on material3-release.aar), so pass clock24h explicitly.
-        val pickerState = rememberTimePickerState(12, 0, settings.clock24h)
+        // ux32 G3: dial prefills with the tapped chip's time (or the last-added
+        // time / 8:00 when adding). OK on an edited chip replaces it in place.
+        val initial = pickerInitial ?: LocalTime.of(12, 0)
+        val editing = editingTime
+        val pickerState = rememberTimePickerState(initial.hour, initial.minute, settings.clock24h)
         AlertDialog(
             onDismissRequest = { showTimePicker = false },
             text = { Column { TimePicker(state = pickerState) } },
             confirmButton = {
                 Button(onClick = {
                     val t = LocalTime.of(pickerState.hour, pickerState.minute)
-                    vm.update { it.copy(times = (it.times + t).distinct()) }
+                    vm.update { f ->
+                        val base = if (editing != null) f.times - editing else f.times
+                        f.copy(times = (base + t).distinct())
+                    }
                     showTimePicker = false
-                }) { Text("Add") }
+                }) { Text(if (editing != null) "Set time" else "Add") }
             },
             dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Cancel") } },
         )
+    }
+
+    if (showDatePicker) {
+        // ux32 G4: interval anchor. DateField state is epoch-day based; preselect
+        // the current anchor, clear-on-OK guarded so a null result can't wipe it.
+        val dateState = rememberDatePickerState(
+            initialSelectedDateMillis = anchorDate.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val millis = dateState.selectedDateMillis
+                    if (millis != null) {
+                        val d = java.time.Instant.ofEpochMilli(millis)
+                            .atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                        vm.update { it.copy(anchorEpochDay = d.toEpochDay()) }
+                    }
+                    showDatePicker = false
+                }) { Text("Set start date") }
+            },
+            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Cancel") } },
+        ) { DatePicker(state = dateState) }
     }
 }
 
