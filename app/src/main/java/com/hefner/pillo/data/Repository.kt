@@ -173,8 +173,10 @@ class Repository(
      * for PRN self-logs the log is keyed on [actionAtMillis] (scheduledAt mirrors the
      * action instant, so every PRN dose is unique per action).
      * Taking a scheduled (or PRN) dose decrements stock when tracking is enabled.
-     * Returns true when a log row was actually written, false when the write was
-     * deduped (existing slot log / PRN double-tap inside the dedup window).
+     * Returns (written, stockAfter): written=false when the write was deduped
+     * (existing slot log / PRN double-tap inside the dedup window); stockAfter is
+     * the post-decrement count when tracking is on and a TAKEN dose decremented
+     * stock, else null (ux33 F8 — the snackbar reads this to say "N left").
      */
     suspend fun logDose(
         med: Medication,
@@ -182,15 +184,15 @@ class Repository(
         action: DoseAction,
         prn: Boolean = false,
         actionAtMillis: Long = System.currentTimeMillis(),
-    ): Boolean {
+    ): Pair<Boolean, Int?> {
         // Dedup guard: a slot that already has a log (e.g. alarm re-fire after the
         // user already acted in-app) must never produce a second log row. The whole
         // read -> insert -> stock-decrement sequence runs in ONE DB transaction, so
         // two concurrent writers (alarm re-fire + in-app tap) can never both observe
         // "no log yet" and double-decrement the stock.
-        val (written, refill) = db.withTransaction {
+        val (written, refill, stockAfter) = db.withTransaction {
             if (!prn && slotMillis >= 0 && dao.findLog(med.id, slotMillis) != null) {
-                return@withTransaction false to null
+                return@withTransaction Triple(false, null, null)
             }
             // PRN double-tap guard: a second PRN log for the same med inside the dedup
             // window (e.g. an accidental double-tap, or screen-off re-tap) is dropped so
@@ -198,7 +200,7 @@ class Repository(
             if (prn) {
                 val last = dao.lastPrnLog(med.id)?.actionAt
                 if (PrnDedup.isDuplicate(last, actionAtMillis, PrnDedup.WINDOW_MILLIS)) {
-                    return@withTransaction false to null
+                    return@withTransaction Triple(false, null, null)
                 }
             }
             dao.insertLog(
@@ -211,6 +213,9 @@ class Repository(
                     prn = prn,
                 ),
             )
+            // ux33 F8: the snackbar reports the honest post-decrement count, taken
+            // from the SAME fresh read as the refill check (never re-decremented).
+            var stockAfter: Int? = null
             val refillAfter = if (action == DoseAction.TAKEN && med.stockTrackingEnabled) {
                 // Read the stock fresh (the domain `med` snapshot can be stale) so the
                 // refill notification fires exactly once, on the crossing event only.
@@ -218,6 +223,7 @@ class Repository(
                 val oldStock = entity?.stockCount ?: med.stockCount
                 val newStock = StockLogic.decrementOnTaken(true, med.amount, oldStock)
                 dao.updateStock(med.id, newStock)
+                stockAfter = newStock
                 if (oldStock > med.refillThreshold && newStock <= med.refillThreshold) {
                     newStock
                 } else {
@@ -226,12 +232,12 @@ class Repository(
             } else {
                 null
             }
-            true to refillAfter
+            Triple(true, refillAfter, stockAfter)
         }
         if (refill != null) AlarmNotifier.showRefill(context, med.name, refill)
         if (!prn) scheduler.scheduleNext(med.id, med.schedule, ZonedDateTime.now())
         if (written) refreshNextDoseWidgets(context)
-        return written
+        return written to stockAfter
     }
 
     /**

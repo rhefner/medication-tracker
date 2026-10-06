@@ -47,6 +47,8 @@ data class HomeState(
     val welcomeDismissed: Boolean = false,
     /** ux31 F1b: True once the user dismissed the battery-optimization warning banner. */
     val batteryOptDismissed: Boolean = false,
+    /** ux33 F1: count of yesterday's unlogged (missed) slots, for the banner. */
+    val missedYesterday: Int = 0,
 )
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
@@ -135,6 +137,21 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         val days: List<DayAdherence> = Adherence.windowDays(meds, logs, today, zone)
+        // ux33 F1: yesterday's unlogged slots stay "missed" even after midnight —
+        // they never reach History (no log row) and silently drag the 30-day
+        // adherence down. Count them so Home can surface a "Missed yesterday"
+        // banner instead of an unexplained dip.
+        val yesterday = today.minusDays(1)
+        var missedYesterday = 0
+        for (med in meds) {
+            if (!med.active) continue
+            if (med.schedule.type == com.hefner.pillo.domain.ScheduleType.PRN) continue
+            for (slot in med.schedule.occurrencesOn(yesterday)) {
+                val slotMillis = slot.atZone(zone).toInstant().toEpochMilli()
+                val logged = logs.any { it.medId == med.id && it.scheduledAt == slotMillis }
+                if (!logged) missedYesterday++
+            }
+        }
         return HomeState(
             loading = false,
             groups = groups,
@@ -145,6 +162,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             percent = Adherence.percent(days),
             clock24h = clock24h,
             hasUpcomingToday = hasUpcomingToday,
+            missedYesterday = missedYesterday,
         )
     }
 
@@ -176,18 +194,25 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun take(med: Medication, slotMillis: Long) {
         viewModelScope.launch {
-            val written = container.repository.logDose(med, slotMillis, DoseAction.TAKEN)
+            val (written, stockAfter) = container.repository.logDose(med, slotMillis, DoseAction.TAKEN)
+            // ux33 F8: the decrement was invisible — report the remaining stock
+            // honestly in the snackbar ("Taken - 11 left").
+            val stockSuffix = stockAfter?.let { " - $it left" } ?: ""
             _snack.emit(
-                if (written) Snack("${med.name} taken", med.id, slotMillis) else Snack("Already logged"),
+                if (written) Snack("${med.name} taken$stockSuffix", med.id, slotMillis) else Snack("Already logged"),
             )
         }
     }
 
     fun skip(med: Medication, slotMillis: Long) {
         viewModelScope.launch {
-            val written = container.repository.logDose(med, slotMillis, DoseAction.SKIPPED)
+            // ux33 F4: a skip permanently logs SKIPPED and stops reminders for
+            // that slot - the snackbar must say so instead of a bare "skipped".
+            // ux33 F8: logDose returns (written, stockAfter); skip has no stock
+            // relevance but must consume the pair.
+            val (written, _) = container.repository.logDose(med, slotMillis, DoseAction.SKIPPED)
             _snack.emit(
-                if (written) Snack("${med.name} skipped", med.id, slotMillis) else Snack("Already logged"),
+                if (written) Snack("Skipped - won't remind again", med.id, slotMillis) else Snack("Already logged"),
             )
         }
     }
@@ -201,7 +226,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun takePrn(med: Medication) {
         viewModelScope.launch {
-            val written = container.repository.logDose(med, 0L, DoseAction.TAKEN, prn = true)
+            val (written, _) = container.repository.logDose(med, 0L, DoseAction.TAKEN, prn = true)
             _snack.emit(if (written) Snack("${med.name} logged") else Snack("Already logged"))
         }
     }

@@ -274,12 +274,21 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
 
             SectionCard("Schedule") {
                 // ux29 D2a: default 32dp FilterChip height (was heightIn(min=48.dp)).
+                // ux33 F6 (vs play-03): human labels instead of enum jargon.
+                // Map keeps single-time DAILY reading "Once daily" and multi-time
+                // DAILY as "Every day"; the enum name is the fallback.
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val typeLabels = mapOf(
+                        ScheduleType.DAILY to if (form.times.size <= 1) "Once daily" else "Every day",
+                        ScheduleType.WEEKLY to "Specific days",
+                        ScheduleType.INTERVAL to "Every ${form.daysText.toIntOrNull() ?: 1} days",
+                        ScheduleType.PRN to "As needed",
+                    )
                     ScheduleType.entries.forEach { type ->
                         FilterChip(
                             selected = form.scheduleType == type,
                             onClick = { vm.update { it.copy(scheduleType = type) } },
-                            label = { Text(type.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                            label = { Text(typeLabels[type] ?: type.name.lowercase().replaceFirstChar { it.uppercase() }) },
                         )
                     }
                 }

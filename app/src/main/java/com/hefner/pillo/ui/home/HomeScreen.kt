@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -84,6 +85,7 @@ fun HomeScreen(
     onAddMed: () -> Unit,
     onEditMed: (Long, String?) -> Unit,
     onOpenMeds: () -> Unit,
+    onOpenHistory: () -> Unit,
     showOnboarding: Boolean,
     needNotif: Boolean,
     needExact: Boolean,
@@ -325,6 +327,38 @@ fun HomeScreen(
                     ring = { TodayProgressRing(state) },
                 )
             }
+            // ux33 F1: yesterday's unlogged slots are deadened — surface them as an
+            // error-tinted banner that routes to History (where the rows live).
+            if (state.missedYesterday > 0) {
+                item(key = "missed-yesterday") {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenHistory() },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Default.History,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(end = 10.dp),
+                            )
+                            Text(
+                                "Missed yesterday (${state.missedYesterday}) - see History",
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
             // ux31 F1b: battery-optimization warning banner — one line of guidance
             // with a direct route to the system exemption dialog, dismissible
             // permanently (persisted) so it can't nag on OEMs without the feature.
@@ -415,7 +449,8 @@ fun HomeScreen(
                 }
             }
             state.groups.forEach { group ->
-                item(key = "hdr-${group.label}") { SectionHeader(group.label) }
+                // ux33 F5: header is a count-badge chip now, not bare text.
+                item(key = "hdr-${group.label}") { SectionHeader("${group.label} ${group.items.size}") }
                 items(group.items, key = { it.slotMillis.toString() + "-" + it.med.id }) { dose ->
                     DoseRow(
                         dose = dose,
@@ -539,8 +574,22 @@ private fun DoseRow(
     onOpen: () -> Unit,
 ) {
     val time = TimeFmt.format(dose.slotMillis, clock24h)
+    // ux33 F5: state-tinted rows (energy, play-02/04 parity) — a DUE slot wears a
+    // primary wash, a MISSED slot an error tint; resolved rows stay mono.
+    // ux33 F8: trailing stock chip when tracked and low (<= threshold reads low?
+    // keep threshold-free: chip whenever tracked and count <= 5), error-tinted.
+    val rowTint = when (dose.status) {
+        DoseUiStatus.DUE -> MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+        DoseUiStatus.MISSED -> MaterialTheme.colorScheme.error.copy(alpha = 0.10f)
+        else -> MaterialTheme.colorScheme.surface
+    }
+    val stockLeft = if (dose.med.stockTrackingEnabled && dose.med.stockCount >= 0) dose.med.stockCount else null
     Card(
         modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = rowTint,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -598,6 +647,9 @@ private fun DoseRow(
                     },
                     onUndo = onUndo,
                 )
+                if (stockLeft != null && stockLeft <= dose.med.refillThreshold) {
+                    StatusBadge("$stockLeft left", MaterialTheme.colorScheme.error)
+                }
                 IconButton(onClick = onOpen, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Edit, contentDescription = "Edit medication")
                 }

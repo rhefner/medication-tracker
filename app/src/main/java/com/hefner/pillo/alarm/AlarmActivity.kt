@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,6 +43,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +52,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -290,184 +297,183 @@ private fun AlarmScreen(
         overdueMin < 60 -> "Due $overdueMin min ago"
         else -> "Due ${overdueMin / 60} h ${overdueMin % 60} min ago"
     }
-    // ux28 C1a: only the identity block (icon, name, strength, clock) scrolls now —
-    // Take/Skip + snooze are pinned in a fixed bottom block, so they can never
-    // scroll off-screen with long content or large font scale.
-    Column(modifier = Modifier.fillMaxSize()) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(28.dp),
-        ) {
-            // Gentle pulse draws the eye without fighting the ringtone (ux20 T7).
-            val pulse = rememberInfiniteTransition(label = "medPulse")
-            val pulseAlpha by pulse.animateFloat(
-                initialValue = 0.85f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Reverse),
-                label = "medPulseAlpha",
-            )
-            // ux21 V1: alpha-only pulse was imperceptible; add a 0.92→1 scale breath.
-            val pulseScale by pulse.animateFloat(
-                initialValue = 0.92f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Reverse),
-                label = "medPulseScale",
-            )
-            // ux28 C1d: theme-aware circle (was hardcoded errorContainerDark + White,
-            // which read as a muddy brick in light theme).
-            Box(
+    // ux33 F2 (vs play-02): poster treatment — full-bleed royal-blue gradient,
+    // huge UPPERCASE headline with one yellow-emphasis word, pale circular speaker
+    // chip, and a rounded (24dp) off-white action dock. These colors are
+    // DELIBERATELY constant (audited decorative): the alarm must read as a poster
+    // in both themes — dark-blue gradient + white text keeps contrast in light
+    // theme, and the off-white dock carries dark ink, so nothing scheme-dependent
+    // rides on them.
+    val posterTop = Color(0xFF16337E)
+    val posterBottom = Color(0xFF2E5BE6)
+    val posterInk = Color(0xFFFFFFFF)
+    val posterAccent = Color(0xFFFFE082)
+    val dockBase = Color(0xFFF7F3EA)
+    val dockInk = Color(0xFF14213D)
+    val headline = if (overdueMin >= 1) "YOUR DOSE IS " to "WAITING" else "TIME TO TAKE YOUR " to "MEDS"
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.linearGradient(listOf(posterTop, posterBottom))),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Identity block (scrolls; weight(1f) so it can never crowd the dock).
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .size(96.dp)
-                    .graphicsLayer {
-                        alpha = pulseAlpha
-                        scaleX = pulseScale
-                        scaleY = pulseScale
-                    }
-                    .background(
-                        MaterialTheme.colorScheme.errorContainer,
-                        CircleShape,
-                    ),
-                contentAlignment = Alignment.Center,
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
             ) {
-                Icon(
-                    MedIcons.icon(med?.iconKey ?: "pill"),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.size(56.dp),
-                )
-            }
-            // ux28 C1c: 8/16dp spacer rhythm (was cramped 4-6dp between name/strength/time).
-            Spacer(Modifier.height(24.dp))
-            Text(
-                med?.name ?: "Medication",
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 34.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            if (med != null && (med.strength.isNotBlank() || med.amount.isNotBlank())) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    listOf(med.strength, med.amount).filter { it.isNotBlank() }.joinToString(" · "),
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 18.sp,
-                )
-            }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                time,
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 56.sp,
-                fontWeight = FontWeight.Black,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                dueLabel,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        // ux28 C1a: pinned action dock — status line, Take/Skip, snooze pills.
-        // ux29 D1: insets first so Take/Skip can never sit under the navbar/IME;
-        // padding normalized to the 8/16 rhythm (20 outer -> 16, trailing 12 -> 8).
-        // Landscape: the identity column above keeps weight(1f)+verticalScroll, so it
-        // shrinks and scrolls and the dock always keeps its height.
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(16.dp),
-        ) {
-            Text("Time for your meds", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp)
-            Spacer(Modifier.height(16.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(
-                    onClick = onSkip,
-                    modifier = Modifier.weight(1f).height(56.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
-                ) { Text("Skip") }
-                Button(
-                    onClick = onTaken,
-                    modifier = Modifier.weight(2f).height(56.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                ) { Text("Taken", fontSize = 18.sp) }
-            }
-            Spacer(Modifier.height(16.dp))
-            Text("Snooze for…", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp)
-            Spacer(Modifier.height(8.dp))
-            // ux23 X4: the pills read as controls now — filled pills (secondaryContainer;
-            // primaryContainer + SemiBold for the snoozeDefault preset) that can't be
-            // confused with the outline Skip button above, wrapped in a Box whose 24dp
-            // edge fades hint that the 30/60 durations scroll off-screen on ~360dp.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp),
-            ) {
+                // Pale circular speaker chip (play-02), top-right; honest status chip
+                // sits beside it.
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(horizontal = 8.dp)
-                        .horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SnoozeOptions.forEach { minutes ->
-                        val isDefault = minutes == snoozeDefault
-                        Surface(
-                            onClick = { onSnooze(minutes) },
-                            shape = CircleShape,
-                            color = if (isDefault) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = if (isDefault) MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text(
-                                "$minutes min",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                            )
-                        }
+                    Text(
+                        text = if (overdueMin >= 1) "STILL WAITING" else "RINGING",
+                        color = posterAccent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .background(Color.White.copy(alpha = 0.18f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.VolumeUp,
+                            contentDescription = "Alarm ringing",
+                            tint = posterInk,
+                            modifier = Modifier.size(24.dp),
+                        )
                     }
                 }
-                // Edge fades: transparent -> surfaceVariant, 24dp, at each edge.
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .width(24.dp)
-                        .fillMaxHeight()
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(Color.Transparent, MaterialTheme.colorScheme.surfaceVariant),
-                            ),
-                        ),
+                Spacer(Modifier.height(24.dp))
+                // ux33 F2: huge uppercase poster headline, one yellow-emphasis word.
+                Text(
+                    text = buildAnnotatedString {
+                        withStyle(SpanStyle(color = posterInk)) { append(headline.first) }
+                        withStyle(SpanStyle(color = posterAccent)) { append(headline.second) }
+                    },
+                    fontSize = 34.sp,
+                    fontWeight = FontWeight.Black,
                 )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .width(24.dp)
-                        .fillMaxHeight()
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(MaterialTheme.colorScheme.surfaceVariant, Color.Transparent),
-                            ),
-                        ),
+                Spacer(Modifier.height(24.dp))
+                Text(
+                    med?.name ?: "Medication",
+                    color = posterInk,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (med != null && (med.strength.isNotBlank() || med.amount.isNotBlank())) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        listOf(med.strength, med.amount).filter { it.isNotBlank() }.joinToString(" · "),
+                        color = posterInk.copy(alpha = 0.8f),
+                        fontSize = 14.sp,
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    time,
+                    color = posterInk,
+                    fontSize = 44.sp,
+                    fontWeight = FontWeight.Black,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    dueLabel,
+                    color = posterInk.copy(alpha = 0.8f),
+                    fontSize = 14.sp,
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Default ${snoozeDefault} min · change in Settings",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-            )
+            // ux33 F2: rounded off-white action dock, 24dp, floating off the edges.
+            // ux33 F4: Skip now says "Skip dose" and the caption under the buttons
+            // states what skipping does (permanent log, no more reminders).
+            // ux29 D1 insets preserved: navigationBarsPadding + imePadding first, so
+            // the buttons can never sit under the navbar/IME.
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 12.dp),
+                shape = RoundedCornerShape(24.dp),
+                color = dockBase,
+                contentColor = dockInk,
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onSkip,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(56.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = dockInk),
+                        ) { Text("Skip dose", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                        Button(
+                            onClick = onTaken,
+                            modifier = Modifier
+                                .weight(2f)
+                                .height(56.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = posterBottom,
+                                contentColor = posterInk,
+                            ),
+                        ) { Text("Taken", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Logged as skipped - won't remind again",
+                        color = dockInk.copy(alpha = 0.65f),
+                        fontSize = 12.sp,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text("Snooze for…", color = dockInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 4.dp),
+                    ) {
+                        SnoozeOptions.forEach { minutes ->
+                            val isDefault = minutes == snoozeDefault
+                            Surface(
+                                onClick = { onSnooze(minutes) },
+                                shape = CircleShape,
+                                color = if (isDefault) posterBottom else Color(0xFFE3E9FB),
+                                contentColor = if (isDefault) posterInk else dockInk,
+                                modifier = Modifier.heightIn(min = 44.dp),
+                            ) {
+                                Text(
+                                    "$minutes min",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Default ${snoozeDefault} min · change in Settings",
+                        color = dockInk.copy(alpha = 0.65f),
+                        fontSize = 12.sp,
+                    )
+                }
+            }
         }
     }
 }

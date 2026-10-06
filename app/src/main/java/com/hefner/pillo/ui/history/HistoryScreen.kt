@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -187,7 +187,18 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                     }
                 }
             }
-            items(state.rows, key = { it.log.id }) { row ->
+            itemsIndexed(state.rows, key = { _, row -> row.log.id }) { index, row ->
+                // ux33 F7: History was a flat wall — each day gets a group header
+                // (SectionHeader style, non-sticky) counting that day's doses.
+                val dayStarts = index == 0 || state.rows[index - 1].dayLabel != row.dayLabel
+                if (dayStarts) {
+                    Text(
+                        "${row.dayLabel} - ${state.rows.count { it.dayLabel == row.dayLabel }} doses",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = if (index == 0) 0.dp else 8.dp),
+                    )
+                }
                 // ux21 V3b/c: distinct status hues (Snoozed=tertiary, Skipped=outline,
                 // Expired=error) + a 4dp leading stripe in the status colour, so rows
                 // read as triage cards instead of flat white cards.

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -112,115 +113,163 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Month header — ux27 B2c: 'Today' chip beside the month title jumps
-            // back to the current month; ux27 B2d: nextMonth is future-bound (VM).
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    IconButton(onClick = { viewModel.prevMonth() }) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous month")
-                    }
-                    Text(
-                        state.month.format(monthFmt),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (state.month != YearMonth.from(state.today)) {
-                        AssistChip(
-                            onClick = { viewModel.goToday() },
-                            label = { Text("Today") },
-                        )
-                    }
-                    IconButton(onClick = { viewModel.nextMonth() }) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next month")
-                    }
-                }
-            }
-
-            // Weekday labels (Sunday-start) — ux24 Y2d: full names at 10sp so the
-            // column mapping is unambiguous (was S M T W T F S with doubled letters).
-            item {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat").forEach { label ->
-                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            Text(
-                                label,
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Day grid — ux27 B2a: the whole weight(1f)×aspectRatio cell is the tap
-            // target (clickable on the outer Box, padding inside) with a 48dp floor,
-            // so the hit box can never shrink below 48dp. ux27 B2b: heat is now a
-            // small dot BELOW the day number (alpha ramp kept) so it can't collide
-            // with the today (secondaryContainer) / selected (primaryContainer) fills.
-            val rows = (state.leadingBlanks + state.days.size + 6) / 7
-            items((0 until rows).toList()) { row ->
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    (0 until 7).forEach { col ->
-                        val idx = row * 7 + col - state.leadingBlanks
-                        val day = if (idx in state.days.indices) state.days[idx] else null
-                        val isToday = day?.date == state.today
-                        val heatAlpha = if (day != null && day.total > 0) {
-                            (0.55f * day.taken.toFloat() / day.total).coerceIn(0f, 0.55f)
-                        } else 0f
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .aspectRatio(1f)
-                                .heightIn(min = 48.dp)
-                                .then(
-                                    if (day != null) {
-                                        Modifier.clickable { viewModel.select(day.date) }
-                                    } else {
-                                        Modifier
-                                    },
-                                ),
-                            contentAlignment = Alignment.Center,
+            // ux33 F3 (vs play-04): one rounded Card wraps the month header,
+            // weekday rail, day grid and the heat legend. Heat now renders as a
+            // day-sized (28dp) filled circle BEHIND the numeral with a 4-step
+            // alpha ramp, so the adherence signal survives a glance.
+            item(key = "calendar-card") {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        // Month header — ux27 B2c: 'Today' chip jumps back to the
+                        // current month; ux27 B2d: nextMonth is future-bound (VM).
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            if (day != null) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(2.dp)
-                                        .background(
-                                            when {
-                                                day.date == state.selected ->
-                                                    MaterialTheme.colorScheme.primaryContainer
-                                                isToday ->
-                                                    MaterialTheme.colorScheme.secondaryContainer
-                                                else -> Color.Transparent
-                                            },
-                                            CircleShape,
-                                        ),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                ) {
+                            IconButton(onClick = { viewModel.prevMonth() }) {
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous month")
+                            }
+                            Text(
+                                state.month.format(monthFmt),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (state.month != YearMonth.from(state.today)) {
+                                AssistChip(
+                                    onClick = { viewModel.goToday() },
+                                    label = { Text("Today") },
+                                )
+                            }
+                            IconButton(onClick = { viewModel.nextMonth() }) {
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next month")
+                            }
+                        }
+                        // Weekday labels (Sunday-start, full names at 10sp).
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat").forEach { label ->
+                                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                                     Text(
-                                        day.date.dayOfMonth.toString(),
-                                        fontSize = 13.sp,
-                                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        label,
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                    if (heatAlpha > 0f) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(5.dp)
-                                                .background(
-                                                    MaterialTheme.colorScheme.primary.copy(alpha = heatAlpha),
-                                                    CircleShape,
-                                                ),
-                                        )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        // Day grid — the whole weight(1f)xaspectRatio cell is the tap
+                        // target (48dp floor). Heat circle sits behind the numeral;
+                        // selected/today keep their container-circle cue *around* it.
+                        val rows = (state.leadingBlanks + state.days.size + 6) / 7
+                        (0 until rows).forEach { row ->
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                (0 until 7).forEach { col ->
+                                    val idx = row * 7 + col - state.leadingBlanks
+                                    val day = if (idx in state.days.indices) state.days[idx] else null
+                                    val isToday = day?.date == state.today
+                                    // 4-step ramp over taken/total: empty -> .15,
+                                    // <=50% -> .45, <100% -> .75, 100% -> 1f.
+                                    val ratio = if (day != null && day.total > 0) {
+                                        day.taken.toFloat() / day.total
+                                    } else 0f
+                                    val heatAlpha = when {
+                                        day == null || day.total == 0 -> 0f
+                                        ratio >= 1f -> 1f
+                                        ratio > 0.99f -> 0.75f
+                                        ratio >= 0.5f -> 0.45f
+                                        else -> 0.15f
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .aspectRatio(1f)
+                                            .heightIn(min = 48.dp)
+                                            .then(
+                                                if (day != null) {
+                                                    Modifier.clickable { viewModel.select(day.date) }
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (day != null) {
+                                            // Selection/today ring: a stroked ring
+                                            // rather than a fill, so the heat circle
+                                            // behind the numeral stays readable.
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(36.dp)
+                                                    .background(
+                                                        when {
+                                                            day.date == state.selected ->
+                                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                                            isToday ->
+                                                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                                                            else -> Color.Transparent
+                                                        },
+                                                        CircleShape,
+                                                    )
+                                                    .padding(4.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                // Heat circle behind the numeral.
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(28.dp)
+                                                        .background(
+                                                            if (heatAlpha > 0f) {
+                                                                MaterialTheme.colorScheme.primary.copy(alpha = heatAlpha)
+                                                            } else {
+                                                                Color.Transparent
+                                                            },
+                                                            CircleShape,
+                                                        ),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        day.date.dayOfMonth.toString(),
+                                                        fontSize = 13.sp,
+                                                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                                                        color = if (heatAlpha >= 0.75f) {
+                                                            Color.White
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurface
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        // 4-swatch heat legend (play-04): swatch alpha matches the ramp.
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            listOf("0%" to 0.15f, "50%" to 0.45f, "99%" to 0.75f, "100%" to 1f)
+                                .forEach { (label, alpha) ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 6.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .background(
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = alpha),
+                                                    CircleShape,
+                                                ),
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
                         }
                     }
                 }

@@ -207,6 +207,7 @@ class PilloMainActivity : ComponentActivity() {
                         onAddMed = { nav.navigate("edit?medId=0") },
                         onEditMed = { id, focus -> nav.navigate(if (focus == null) "edit?medId=$id" else "edit?medId=$id&focus=$focus") },
                         onOpenMeds = { nav.navigate("meds") { launchSingleTop = true } },
+                        onOpenHistory = { nav.navigate("history") { launchSingleTop = true } },
                         showOnboarding = !permsGranted,
                         needNotif = needNotif,
                         needExact = needExact,

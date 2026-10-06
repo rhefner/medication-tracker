@@ -154,9 +154,13 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setSlot(med: Medication, slotMillis: Long, action: DoseAction) {
         viewModelScope.launch {
-            val written = container.repository.logDose(med, slotMillis, action)
+            val (written, stockAfter) = container.repository.logDose(med, slotMillis, action)
             if (written) {
-                val verb = if (action == DoseAction.TAKEN) "taken" else "skipped"
+                // ux33 F4/F8: honest verbs — skip stops reminders, take shows stock.
+                val verb = when {
+                    action == DoseAction.TAKEN -> "taken" + (stockAfter?.let { " - $it left" } ?: "")
+                    else -> "skipped - won't remind again"
+                }
                 _snack.emit(Snack("${med.name} $verb", med.id, slotMillis))
             } else {
                 _snack.emit(Snack("Already logged"))
