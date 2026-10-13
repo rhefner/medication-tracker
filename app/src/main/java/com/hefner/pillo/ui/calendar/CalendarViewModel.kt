@@ -24,15 +24,34 @@ data class CalSlot(
     val slotMillis: Long,
     val med: Medication,
     val status: SlotStatus,
+    /**
+     * ux38 issue 3 (1): the slot's TAKEN row was written out of band. ux37 made the
+     * streak honest about this and left the calendar crediting `scheduledAt`, so the
+     * heat cell still showed a day as covered at 8:00 by an entry made at 19:30. The
+     * day's arithmetic is unchanged (one slot, one log) but the cell now states why.
+     */
+    val backfilled: Boolean = false,
 )
 
 data class CalDay(
     val date: LocalDate,
+    /**
+     * ux38 issue 3 (1): the day's slots now carry their own back-fill flag, so a cell
+     * can say why it is covered without re-deriving it.
+     */
+    val slots: List<CalSlot> = emptyList(),
     val total: Int,
     val taken: Int,
 )
 
 data class CalendarState(
+    /**
+     * ux38 issue 1 (1): Calendar was the only browse surface with no load state, so
+     * its first frame painted a month of `total = 0` heat cells and a "the day is
+     * empty, not the app" caption — an apologetic calendar. play-04's rule is that a
+     * calendar is populated or silent; this flag is what makes silent possible.
+     */
+    val loading: Boolean = true,
     val month: YearMonth,
     /** Day-of-week offset for the 1st (0 = Sunday, Sunday-start weeks). */
     val leadingBlanks: Int,
@@ -72,6 +91,7 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
             val date = m.atDay(dom)
             var total = 0
             var taken = 0
+            val daySlots = mutableListOf<CalSlot>()
             for (med in meds) {
                 if (!med.active) continue
                 if (med.createdAtEpochDay > 0 && date.toEpochDay() < med.createdAtEpochDay) continue
@@ -79,10 +99,15 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
                 total += n
                 taken += (0 until n).count { idx ->
                     val slot = med.schedule.occurrencesOn(date)[idx].atZone(zone).toInstant().toEpochMilli()
-                    logsBySlot[med.id to slot]?.action == DoseAction.TAKEN
+                    val log = logsBySlot[med.id to slot]
+                    val isTaken = log?.action == DoseAction.TAKEN
+                    if (isTaken) daySlots += CalSlot(slot, med, SlotStatus.TAKEN, log.manual)
+                    isTaken
                 }
             }
-            CalDay(date, total, taken)
+            // ux38 issue 3 (1): the day's own back-filled slots ride along so the
+            // heat cell can state WHY a day is covered, not just that it is.
+            CalDay(date, daySlots, total, taken)
         }
         val leading = m.atDay(1).dayOfWeek.value % 7 // Sunday-start offset
 
@@ -94,6 +119,9 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
                     val slotMillis = slot.atZone(zone).toInstant().toEpochMilli()
                     val log = logsBySlot[med.id to slotMillis]
                     val status = when {
+                        // ux38 issue 3 (1): a back-filled row is always >1h past its
+                        // slot (LogKinds' own rule), so it lands in LATE by this same
+                        // line — the cell no longer reads as a punctual dose.
                         log?.action == DoseAction.TAKEN ->
                             if (log.actionAt > slotMillis + 60 * 60_000L) SlotStatus.LATE else SlotStatus.TAKEN
                         log?.action == DoseAction.SKIPPED -> SlotStatus.SKIPPED
@@ -103,12 +131,13 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
                         sel.isBefore(today) -> SlotStatus.MISSED
                         else -> SlotStatus.UPCOMING
                     }
-                    add(CalSlot(slotMillis, med, status))
+                    add(CalSlot(slotMillis, med, status, log?.manual == true))
                 }
             }
         }.sortedBy { it.slotMillis }
 
         CalendarState(
+            loading = false,
             month = m,
             leadingBlanks = leading,
             days = days,
@@ -120,7 +149,16 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
-        CalendarState(YearMonth.now(), 0, emptyList(), LocalDate.now(), emptyList(), false, LocalDate.now()),
+        CalendarState(
+            loading = true,
+            month = YearMonth.now(),
+            leadingBlanks = 0,
+            days = emptyList(),
+            selected = LocalDate.now(),
+            selectedSlots = emptyList(),
+            clock24h = false,
+            today = LocalDate.now(),
+        ),
     )
 
     fun prevMonth() {

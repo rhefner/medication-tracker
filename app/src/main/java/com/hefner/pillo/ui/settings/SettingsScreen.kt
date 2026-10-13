@@ -49,7 +49,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.data.SettingsStore
 import com.hefner.pillo.ui.components.PanelStrip
+import com.hefner.pillo.ui.components.PanelRow
 import com.hefner.pillo.ui.components.RowGroupPanel
+import com.hefner.pillo.ui.components.panelRow
 import com.hefner.pillo.ui.components.SectionHeader
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -322,9 +324,12 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
             // ux37 issue 0 (vs play-07): these ARE preference rows, so they divide
             // with hairlines inside one panel instead of floating as two stacked
             // strips with only padding between them.
+            // ux38 issue 0: these rows carry their OWN onClick (SAF launchers), so
+            // they stay plain content inside the panel — the row-level chevron would
+            // advertise a destination that the picker dialog is not.
             RowGroupPanel(
                 rows = listOf(
-                    Modifier to @Composable {
+                    panelRow(Modifier) {
                         BackupRow(
                             icon = { Icon(Icons.Default.Upload, contentDescription = null) },
                             title = "Export CSV",
@@ -334,7 +339,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                             },
                         )
                     },
-                    Modifier to @Composable {
+                    panelRow(Modifier) {
                         BackupRow(
                             icon = { Icon(Icons.Default.FileDownload, contentDescription = null) },
                             title = "Import CSV",

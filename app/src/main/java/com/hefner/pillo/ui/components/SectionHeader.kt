@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hefner.pillo.ui.theme.pilloBrand
+import com.hefner.pillo.ui.theme.pilloHairline
 
 /**
  * ux36 issue 3 (vs play-04/07): the ONE section-title grammar. Pillo's panels own
@@ -37,9 +38,12 @@ fun SectionHeader(
     emphasisValue: Boolean = false,
 ) {
     Column(
+        // ux38 issue 5 (3) (vs play-06/07): the header's own inset is what makes the
+        // lattice legible - 8dp above plus the hairline and 2dp below, so a header's
+        // panel sits closer to it than the next panel sits to this one.
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 8.dp),
+            .padding(top = 8.dp, bottom = 2.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
@@ -68,6 +72,7 @@ fun SectionHeader(
                 )
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        // ux38 issue 5 (2) (vs play-03/08): one hairline token for every rule.
+        HorizontalDivider(color = pilloHairline())
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
@@ -223,6 +224,39 @@ private val PilloShapes = Shapes(
     large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp),
 )
+
+/**
+ * ux38 issue 5 (vs play-07): ux36 documented the ladder `chip ≤12 < card 20 <
+ * panel 24 < poster 28` but shipped the panel rung EMPTY — `RowGroupPanel` and
+ * `PanelStrip` wore `shapes.medium` (20dp), which is the CARD rung, so the 17 bare
+ * `Card(` sites and the panels rendered one radius and two rungs read as one. This
+ * extension declares the rung and resolves it to `large` (24dp), so the ladder has
+ * one honest owner and no duplicated literal.
+ */
+val Shapes.panel: Shape
+    get() = large
+
+/**
+ * ux38 issue 5 (vs play-03/07/08): the divider token. play-03/07/08 measure their
+ * row dividers in the near-white `#EEF0F3` family, while `outlineVariant` is a
+ * tonal grey that (a) washes out against ux36's brand-navy dark canvas and (b) is
+ * visibly darker than the reference's hairline on white. This is that token — the
+ * `ColorScheme` the app ships is the 5-rung Material default set with no extended
+ * scheme available, so the rung lives here, next to the ladder it belongs to, and
+ * is resolved per scheme by [pilloHairline] (screens read the Composable accessor
+ * so a theme-mode-forced device still gets the matching value).
+ */
+val HairlineLight = Color(0xFFEEF0F3)
+val HairlineDark = Color(0xFF2E3A55)
+
+/**
+ * ux38 issue 5 (vs play-03/07): the near-white hairline as a Composable accessor —
+ * `pilloHairline()` picks off [PilloBrand.isDark], the same themeMode-resolved flag
+ * every other brand site already reads, so a forced themeMode can never pair the
+ * light hairline with the navy canvas.
+ */
+@Composable
+fun pilloHairline(): Color = if (pilloBrand().isDark) HairlineDark else HairlineLight
 
 /** CompositionLocal resolving the active brand ramp (provided by [PilloTheme]). */
 val LocalPilloBrand = staticCompositionLocalOf { DarkBrand }

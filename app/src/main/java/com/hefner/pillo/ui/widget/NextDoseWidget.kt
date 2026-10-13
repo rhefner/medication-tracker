@@ -50,7 +50,13 @@ data class NextDose(
     val slotMillis: Long,
 )
 
-/** Shared next-dose computation for the widget and its Take button. */
+/**
+ * ux38 issue 4 (2): the widget repainted only on log-side writes, so an alarm-side
+ * decision left "due 8:00 AM" on the home screen until the next
+ * updatePeriodMillis tick. [refreshNextDoseWidgets] (bottom of this file) is the
+ * single repaint entry point, and AlarmActivity now calls it for the same reason
+ * Repository does: a decision the user made should not wait for the next tick.
+ */
 object NextDoseCalc {
     suspend fun compute(context: Context): NextDose? {
         val app = PilloApp.get() ?: return null
@@ -75,11 +81,11 @@ private val KEY_MED_ID = ActionParameters.Key<Long>("med_id")
 private val KEY_SLOT = ActionParameters.Key<Long>("slot_millis")
 
 /** Brand palette (mirrors Theme.kt): day light / night dark pairs for background + text. */
-private val WidgetBackground = ColorProvider(Color(0xFFF7FBF5.toInt()), Color(0xFF101411.toInt()))
+private val WidgetBackground = ColorProvider(Color(0xFFFFFFFF.toInt()), Color(0xFF0B1B3F.toInt()))
 private val WidgetOnBackground = ColorProvider(Color(0xFF191C1A.toInt()), Color(0xFFE2E2E9.toInt()))
 private val WidgetOnSurfaceVariant = ColorProvider(Color(0xFF414941.toInt()), Color(0xFFC0C7CE.toInt()))
-private val WidgetPrimary = ColorProvider(Color(0xFF1F6D33.toInt()), Color(0xFF7FDB6F.toInt()))
-private val WidgetOnPrimary = ColorProvider(Color(0xFFFFFFFF.toInt()), Color(0xFF003909.toInt()))
+private val WidgetTaken = ColorProvider(Color(0xFF2E7D45.toInt()), Color(0xFF7FD496.toInt()))
+private val WidgetOnTaken = ColorProvider(Color(0xFFFFFFFF.toInt()), Color(0xFF06210E.toInt()))
 
 /**
  * Home-screen widget: shows the next scheduled dose (name + time) with a Take button.
@@ -93,8 +99,14 @@ private val WidgetOnPrimary = ColorProvider(Color(0xFFFFFFFF.toInt()), Color(0xF
  * @ColorRes route: values-night/glance_colors.xml carries the brand greens,
  * values-night-v31/glance_colors.xml carries the dynamic system tokens. Toggle ON on
  * Android 12+ therefore follows the wallpaper palette everywhere, OFF keeps brand green.
- * SizeMode.Responsive serves a compact layout (height <= 40dp, e.g. 2x1 — name + time
+ * SizeMode.Responsive serves a compact layout (height <= 40dp, e.g. 2x1 - name + time
  * only, no button) and a full layout.
+ *
+ * ux38 issue 4 (1): the palette is in-code day/night pairs by design. ux22's note that
+ * `values-night/glance_colors.xml` and `values-night-v31/` carried the tokens was a
+ * false claim - `find app/src -name '*glance*'` returns nothing - so it is deleted
+ * rather than left behind. There is no resource route to toggle and nothing to keep
+ * asserting; what is on screen is what this file declares.
  */
 class NextDoseWidget : GlanceAppWidget() {
 
@@ -184,8 +196,8 @@ class NextDoseWidget : GlanceAppWidget() {
                                     ),
                                     // Primary-tinted button (brand green / dynamic primary).
                                     colors = ButtonDefaults.buttonColors(
-                                        backgroundColor = WidgetPrimary,
-                                        contentColor = WidgetOnPrimary,
+                                        backgroundColor = WidgetTaken,
+                                        contentColor = WidgetOnTaken,
                                     ),
                                     modifier = GlanceModifier.padding(6.dp),
                                 )

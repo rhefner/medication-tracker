@@ -53,7 +53,15 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.domain.ScheduleType
+import com.hefner.pillo.ui.components.MedSheet
+import com.hefner.pillo.ui.components.MedSheetData
+import com.hefner.pillo.ui.components.PanelRow
+import com.hefner.pillo.ui.components.PastDoseSheet
 import com.hefner.pillo.ui.components.RowGroupPanel
+import com.hefner.pillo.ui.components.SkeletonPanel
+import com.hefner.pillo.ui.components.panelRow
+import com.hefner.pillo.domain.Medication
+import java.time.ZonedDateTime
 import com.hefner.pillo.ui.home.rememberMotionReduced
 import com.hefner.pillo.ui.components.MedIconChip
 import com.hefner.pillo.ui.components.SectionHeader
@@ -83,6 +91,12 @@ fun MedsScreen(
     // ux31 F4: find-one-med search. Filters Active + Archived by name/strength/
     // amount; the section headers recompute over the filtered subset.
     var search by rememberSaveable { mutableStateOf("") }
+    // ux38 issue 0 (vs play-07): Meds' row-level destination — the same sheet Home's
+    // rows open, so "what is this and when is it due" answers identically on every
+    // surface that owns a med row.
+    var sheetMed by remember { mutableStateOf<Medication?>(null) }
+    // ux38 issue 3 (2): the honest past entry, on the surface that lists the meds.
+    var showPastDose by remember { mutableStateOf(false) }
     val query = search.trim()
     val visibleRows = state.rows.filter { row ->
         query.isEmpty() ||
@@ -153,6 +167,13 @@ fun MedsScreen(
             // card (eyebrow header above it, rows inside, hairlines between), the
             // Archived fold gets the same treatment, and the search-no-matches
             // branch becomes a hero empty state with a real Clear-search CTA.
+            // ux38 issue 1 (vs play-04): `if (!state.loading)` used to be the whole
+            // load story — during a cold start the LazyColumn rendered nothing but the
+            // trailing spacer, and the moment Room emitted, the hero (or the list)
+            // popped. A skeleton owns that window instead.
+            if (state.loading && state.rows.isEmpty()) {
+                item(key = "meds-skeleton") { SkeletonPanel() }
+            }
             if (!state.loading) {
                 if (state.rows.isEmpty()) {
                     // ux34 H2 (vs play-01/05/08): hero card with CTA, not a caption.
@@ -229,16 +250,23 @@ fun MedsScreen(
                             item(key = "panel-active-${label.hashCode()}") {
                                 // ux36 issue 2: one panel, not n islands — the Add
                                 // row leads the first bucket (play-07).
-                                val addRow: Pair<Modifier, @Composable () -> Unit>? =
+                                val addRow: PanelRow? =
                                     if (bi == 0 && query.isEmpty()) {
-                                        Modifier.animateItem() to @Composable { AddMedRow { onEditMed(0L) } }
+                                        PanelRow(Modifier.animateItem(), null) { AddMedRow { onEditMed(0L) } }
                                     } else {
                                         null
                                     }
-                                val panelRows: List<Pair<Modifier, @Composable () -> Unit>> =
+                                // ux38 issue 0 (vs play-07): the row is the
+                                // destination — the same med sheet Home's buckets and
+                                // PRN block open, so a med's whole life stops hiding
+                                // behind an edit icon. (The row's own old body still
+                                // had a whole-row clickable; that is what this replaces.)
+                                val panelRows: List<PanelRow> =
                                     listOfNotNull(addRow) + rows.map { row ->
-                                        Modifier.animateItem() to
-                                            @Composable { MedRowContent(row = row, onEditMed = onEditMed) }
+                                        PanelRow(
+                                            modifier = Modifier.animateItem(),
+                                            onClick = { sheetMed = row.med },
+                                        ) { MedRowContent(row = row, onEditMed = onEditMed) }
                                     }
                                 RowGroupPanel(rows = panelRows)
                             }
@@ -255,8 +283,10 @@ fun MedsScreen(
                         item(key = "panel-archived") {
                             RowGroupPanel(
                                 rows = archivedRows.map { row ->
-                                    Modifier.animateItem() to
-                                        @Composable { MedRowContent(row = row, onEditMed = onEditMed) }
+                                    PanelRow(
+                                        modifier = Modifier.animateItem(),
+                                        onClick = { sheetMed = row.med },
+                                    ) { MedRowContent(row = row, onEditMed = onEditMed) }
                                 },
                             )
                         }
@@ -265,6 +295,91 @@ fun MedsScreen(
             }
             item { Spacer(Modifier.height(12.dp)) }
         }
+    }
+
+    sheetMed?.let { med ->
+        MedSheet(
+            data = MedSheetData(
+                name = med.name,
+                strength = med.strength,
+                amount = med.amount,
+                icon = { MedIconChip(med.iconKey, med.colorArgb) },
+                nextSlots = medNextSlots(med, state.clock24h),
+                scheduleSummary = scheduleSummaryOf(med.schedule, state.clock24h),
+                active = med.active,
+                stockTracking = med.stockTrackingEnabled,
+                stockCount = med.stockCount,
+                refillThreshold = med.refillThreshold,
+                prn = med.schedule.type == ScheduleType.PRN,
+                notes = med.notes,
+            ),
+            onEditMedication = { sheetMed = null; onEditMed(med.id) },
+            onLogPastDose = if (med.schedule.type == ScheduleType.PRN) {
+                null
+            } else {
+                {
+                    sheetMed = null
+                    showPastDose = true
+                }
+            },
+            onOpenHistory = { sheetMed = null },
+            onDismiss = { sheetMed = null },
+        )
+    }
+
+    if (showPastDose) {
+        PastDoseSheet(
+            options = state.rows.filter { it.med.active }
+                .map {
+                    com.hefner.pillo.ui.components.PastDoseOption(
+                        id = it.med.id,
+                        name = it.med.name,
+                        amount = it.med.amount,
+                        stockCount = it.med.stockCount,
+                        tracked = it.med.stockTrackingEnabled,
+                    )
+                }
+                .sortedBy { it.name },
+            clock24h = state.clock24h,
+            onDismiss = { showPastDose = false },
+            onSubmit = { medId, day, time ->
+                viewModel.logPastDose(medId, day, time)
+                showPastDose = false
+            },
+        )
+    }
+}
+
+/** Next few slots, day-labelled off-today (same rule as Home's med sheet). */
+private fun medNextSlots(med: Medication, clock24h: Boolean): List<String> {
+    val now = ZonedDateTime.now()
+    val out = mutableListOf<String>()
+    var cursor: ZonedDateTime? = med.schedule.nextOccurrenceAfter(now)
+    var guard = 0
+    while (cursor != null && guard < 3) {
+        val here = cursor!!
+        val day = here.toLocalDate()
+        val time = com.hefner.pillo.ui.util.TimeFmt.format(here.toLocalTime(), clock24h)
+        out += if (day == now.toLocalDate()) time
+        else day.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d")) + " · " + time
+        cursor = med.schedule.nextOccurrenceAfter(here)
+        guard++
+    }
+    return out
+}
+
+/** Schedule in words — the same vocabulary Meds' row sub-line uses. */
+private fun scheduleSummaryOf(s: com.hefner.pillo.domain.Schedule, clock24h: Boolean): String {
+    val fmt = java.time.format.DateTimeFormatter.ofPattern(if (clock24h) "HH:mm" else "h:mm a")
+    return when (s.type) {
+        ScheduleType.PRN -> "As needed"
+        ScheduleType.DAILY -> "Daily at " + s.times.joinToString(", ") { it.format(fmt) }
+        ScheduleType.WEEKLY -> {
+            val days = s.daysOfWeek.sortedBy { it.value }
+                .joinToString(", ") { it.name.take(3).replaceFirstChar { c -> c.uppercase() } }
+            (if (days.isBlank()) "Weekly" else "$days at ") + s.times.joinToString(", ") { it.format(fmt) }
+        }
+        ScheduleType.INTERVAL -> "Every ${s.intervalDays} day(s) at " + s.times.joinToString(", ") { it.format(fmt) }
     }
 }
 
@@ -283,13 +398,16 @@ fun MedsScreen(
 private fun MedRowContent(
     row: MedRow,
     modifier: Modifier = Modifier,
-    onEditMed: (Long) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onEditMed: (Long) -> Unit = {},
 ) {
     val med = row.med
+    // ux38 issue 0 (vs play-07): the row-level target in `RowGroupPanel` owns
+    // navigation now (with the chevron play-07's rows wear), so the content is no
+    // longer also a whole-row button — that used to swallow the trailing chevron and
+    // double up the affordance. The chevron in the trailing block goes with it.
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { onEditMed(med.id) }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -325,12 +443,9 @@ private fun MedRowContent(
                     if (med.active) MaterialTheme.colorScheme.secondary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Icon(
-                    Icons.Filled.ChevronRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
+                // ux38 issue 0: the row-level chevron moved to RowGroupPanel, where it
+                // sits at the panel's edge exactly once per row target. Drawing it here
+                // too made one row claim the affordance twice.
             }
         }
     }

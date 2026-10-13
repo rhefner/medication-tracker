@@ -44,6 +44,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VolumeUp
@@ -118,6 +120,10 @@ class AlarmActivity : ComponentActivity() {
     @Volatile
     private var isResolved: Boolean = false
 
+    /** ux38 issue 2 (e): the chip the user picked (epoch millis), or 0 for none. Drives
+     *  the strip's single selection so one control cannot have two answers. */
+    private var plannedReminderMillis by mutableStateOf(0L)
+
     private val expiryHandler = Handler(Looper.getMainLooper())
     private var expiryRunnable: Runnable? = null
 
@@ -131,6 +137,13 @@ class AlarmActivity : ComponentActivity() {
      * so the poster can say honestly what "Skip all" will end. Recomputed lazily.
      */
     private var unresolvedSlots by mutableStateOf(1)
+    /**
+     * ux38 issue 2 (b): the OTHER meds sitting in this window, named in the poster's
+     * caption so the "Skip all" promise is provable at the moment it is made. A bare
+     * count claims a decision about meds the user cannot see; names are the honest
+     * version of the same number.
+     */
+    private var unresolvedNames by mutableStateOf<List<String>>(emptyList())
     /** ux37 issue 2: the alarm's own 30s tick — see the note on [AlarmScreen]. */
     private var ticker by mutableStateOf(0)
     private var themeMode by mutableStateOf("system")
@@ -189,13 +202,26 @@ class AlarmActivity : ComponentActivity() {
                     clock24h = clock24h,
                     snoozeDefault = snoozeDefault,
                     unresolvedCount = unresolvedSlots,
+                    otherMedNames = unresolvedNames,
                     elapsedTick = ticker,
+                    // ux38 issue 2 (d) (vs play-02): the 30-minute EXPIRED write was a
+                    // silent event; the tick now makes it visible while it is still a
+                    // choice the user can make.
+                    minutesToExpiry = ((slotMillis + AlarmExpiryWindow - System.currentTimeMillis()) / 60_000L)
+                        .coerceAtLeast(0L),
                     onTaken = { complete(DoseAction.TAKEN, snoozeMinutes = null) },
                     // ux37 issue 2 (vs play-02): 'Skip all' resolves EVERY slot still
                     // unresolved in the window, so one tap ends the whole alarm rather
                     // than leaving the next med ringing underneath.
                     onSkipAll = { skipAllUnresolved() },
                     onReschedule = { minutes -> complete(DoseAction.SNOOZED, snoozeMinutes = minutes) },
+                    // ux38 issue 2 (e) (vs play-02): the chip strip and the sheet used
+                    // to be two answers to one question. They now write through this
+                    // single callback, which only plans a reminder — the dose stays
+                    // unresolved (a chip is a reminder, not a decision) and the state
+                    // below is what keeps one chip lit.
+                    onPlanReminder = { atMillis -> planReminder(atMillis) },
+                    rescheduleSlotMillis = plannedReminderMillis,
                     onViewMedications = { openDayPlan() },
                 )
             }
@@ -238,6 +264,13 @@ class AlarmActivity : ComponentActivity() {
         val window = unresolvedSlotsToday()
         unresolvedWindow = window
         unresolvedSlots = window.size
+        // Distinct med names beyond the one already on screen. The ringing med is
+        // named by the poster's headline, so repeating it in the caption would read
+        // like a second dose of the same thing.
+        val self = med?.name
+        unresolvedNames = window.mapNotNull { (id, _) ->
+            runCatching { PilloApp.get()?.container?.repository?.getMed(id)?.name }.getOrNull()
+        }.distinct().filter { it != self }
     }
 
     /**
@@ -297,6 +330,22 @@ class AlarmActivity : ComponentActivity() {
                 AlarmNotifier.cancel(this@AlarmActivity, id)
                 skipped++
             }
+            // ux38 issue 2 (a) (vs play-02): the caption now has to be true. ux37's
+            // enumeration resolved every OTHER med's chain, but the med that is
+            // actually ringing armed an SNOOZE re-fire for its own slot (onStop's
+            // 2-minute re-fire, or a user's earlier snooze), and `cancel(id, schedule)`
+            // only rebuilds FORWARD candidates from the schedule — the slot that
+            // already passed is not in that set. Cancelling it explicitly is what
+            // makes "no more reminders" provable rather than a promise.
+            med?.let { m ->
+                container.scheduler.cancelRinging(medId, slotMillis)
+            }
+            // ux38 issue 4 (2) (vs play-01/04): a metric always ships its action, and
+            // the home-screen widget is that metric. logDose already repaints it; a
+            // Skip-all never goes through logDose's widget hook for THIS process, so
+            // without this the widget reads "due 8:00 AM" for up to 30 minutes after
+            // the user already resolved that dose.
+            com.hefner.pillo.ui.widget.refreshNextDoseWidgets(applicationContext)
             finish()
         }
     }
@@ -308,6 +357,42 @@ class AlarmActivity : ComponentActivity() {
      * keeps firing while they read) and the 30-minute expiry is still armed, so the
      * dose is not silently abandoned.
      */
+    /**
+     * ux38 issue 2 (e) (vs play-02): one control path for "later". play-02's poster
+     * resolves the moment as one card with two controls; ux37's had an outlined
+     * 'Reschedule' button that opened a sheet AND a chip strip that wrote a different
+     * thing. Both now call this. It plans a reminder through the only writer
+     * (AlarmScheduler.schedule) and resolves nothing: the dose row stays unwritten, so
+     * "Pick a time later - logs nothing, reminds then" is exactly what happens.
+     */
+    private fun planReminder(atMillis: Long) {
+        plannedReminderMillis = atMillis
+        // ux38 issue 4 (2): same reason as Skip-all — the widget shows the next dose,
+        // and this changes what the next dose is.
+        com.hefner.pillo.ui.widget.refreshNextDoseWidgets(applicationContext)
+        val m = med
+        val container = PilloApp.get()?.container
+        if (m != null && container != null) {
+            // ux38 issue 2 (e): atMillis == 0 means re-tapping the lit chip — clear the
+            // plan and let the schedule's own next occurrence stand.
+            runCatching {
+                container.scheduler.planReminder(medId, m.schedule, slotMillis, atMillis)
+            }
+            // ux38 issue 2 (e): clearing the plan must not resurrect the reminder the
+            // user just dismissed. planReminder(0) is cancel-only: the poster's job is
+            // finished, the schedule's own MAIN chain stands, and nothing new is armed.
+            if (atMillis <= 0L) {
+                runCatching { container.scheduler.cancel(medId, m.schedule) }
+            }
+        }
+        // The ringing stops because the poster's job is done; the slot's own expiry
+        // timer is cancelled so the planned reminder is what rings.
+        isResolved = true
+        stopRinging()
+        AlarmNotifier.cancel(this@AlarmActivity, medId)
+        finish()
+    }
+
     private fun openDayPlan() {
         if (isResolved) {
             runCatching { startActivity(planIntent()) }
@@ -320,6 +405,12 @@ class AlarmActivity : ComponentActivity() {
         finish()
     }
 
+    /**
+     * ux38 issue 2 (c) (vs play-02): "View N medications" used to land on plain Home,
+     * which is not the window it sent the user to read. The day and the unresolved
+     * slots ride along as extras, and Home's `onNewIntent` reads them to select that
+     * day and surface exactly those rows — the poster's promise is kept by the app.
+     */
     private fun planIntent(): android.content.Intent =
         android.content.Intent(this, com.hefner.pillo.ui.PilloMainActivity::class.java).apply {
             addFlags(
@@ -327,7 +418,14 @@ class AlarmActivity : ComponentActivity() {
                     android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP,
             )
+            putExtra(EXTRA_PLAN_DAY, java.time.LocalDate.now().toString())
+            putExtra(EXTRA_PLAN_SLOTS, unresolvedWindow.map { it.second }.distinct().toLongArray())
         }
+    companion object {
+        /** ux38 issue 2 (c): the window the poster sent the user to. */
+        const val EXTRA_PLAN_DAY = "plan_day"
+        const val EXTRA_PLAN_SLOTS = "plan_slots"
+    }
 
 
     override fun onStop() {
@@ -375,6 +473,11 @@ class AlarmActivity : ComponentActivity() {
                 // later re-fires from re-notifying.
                 if (m != null) {
                     container.repository.logDose(m, slotMillis, action)
+                    // ux38 issue 4 (2) (vs play-01/04): logDose repaints the widget for
+                    // the log write; a SNOOZED re-fire is a different next-dose and is
+                    // armed after that hook runs, so the repaint would read the old
+                    // slot. Re-paint once the decision is fully committed.
+                    com.hefner.pillo.ui.widget.refreshNextDoseWidgets(applicationContext)
                     if (snoozeMinutes == null) {
                         container.scheduler.scheduleNext(medId, m.schedule, java.time.ZonedDateTime.now())
                     } else {
@@ -459,10 +562,14 @@ private fun AlarmScreen(
     clock24h: Boolean,
     snoozeDefault: Int,
     unresolvedCount: Int,
+    otherMedNames: List<String>,
     elapsedTick: Int,
+    minutesToExpiry: Long,
     onTaken: () -> Unit,
     onSkipAll: () -> Unit,
     onReschedule: (Int) -> Unit,
+    onPlanReminder: (Long) -> Unit,
+    rescheduleSlotMillis: Long,
     onViewMedications: () -> Unit,
 ) {
     val time = TimeFmt.format(slotMillis, clock24h)
@@ -634,17 +741,43 @@ private fun AlarmScreen(
                 contentColor = dockInk,
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
+                    // ux38 issue 2 (e) (vs play-02): play-02 resolves the moment as ONE
+                    // card with TWO controls — X (skip) and clock (reschedule) — with
+                    // the affirmative action being the loudest thing on the poster, not
+                    // a third button. 'Taken' keeps the weight as the primary action;
+                    // the two exits become icon+label controls, so the dock reads as
+                    // one decision rather than three buttons plus a caption plus a chip
+                    // strip.
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Button(
+                            onClick = onTaken,
+                            modifier = Modifier
+                                .weight(2.2f)
+                                .height(56.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = posterBottom,
+                                contentColor = posterInk,
+                            ),
+                        ) { Text("Taken", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                        // Icon + label, the reference's two controls.
                         OutlinedButton(
                             onClick = { showReschedule = true },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(56.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = dockInk),
-                        ) { Text("Reschedule", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                        ) {
+                            Icon(
+                                Icons.Default.Schedule,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp).padding(end = 4.dp),
+                            )
+                            Text("Later", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        }
                         OutlinedButton(
                             onClick = onSkipAll,
                             modifier = Modifier
@@ -652,33 +785,51 @@ private fun AlarmScreen(
                                 .height(56.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = dockInk),
                         ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp).padding(end = 4.dp),
+                            )
                             Text(
-                                if (unresolvedCount > 1) "Skip all ($unresolvedCount)" else "Skip all",
-                                fontSize = 15.sp,
+                                if (unresolvedCount > 1) "Skip ($unresolvedCount)" else "Skip",
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
-                        Button(
-                            onClick = onTaken,
-                            modifier = Modifier
-                                .weight(2f)
-                                .height(56.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = posterBottom,
-                                contentColor = posterInk,
-                            ),
-                        ) { Text("Taken", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
                     }
                     Spacer(Modifier.height(6.dp))
+                    // ux38 issue 2 (b) (vs play-02): the count used to be the whole
+                    // claim. "also skipping: Metformin, Lisinopril" makes it provable
+                    // — the user can check the promise against meds they recognise.
                     Text(
-                        if (unresolvedCount > 1)
-                            "Skip all logs $unresolvedCount doses as skipped - no more reminders"
-                        else "Skipped - won't remind again",
+                        when {
+                            unresolvedCount > 1 && otherMedNames.isNotEmpty() ->
+                                "Also skipping: ${otherMedNames.take(2).joinToString(", ")}" +
+                                    if (otherMedNames.size > 2) " +${otherMedNames.size - 2}" else ""
+                            unresolvedCount > 1 ->
+                                "Skip all logs $unresolvedCount doses as skipped - no more reminders"
+                            else -> "Skipped - won't remind again"
+                        },
                         color = dockInk.copy(alpha = 0.65f),
                         fontSize = 12.sp,
                     )
+                    // ux38 issue 2 (d) (vs play-02): play-02 states what happens next
+                    // rather than letting a timeout do it in the dark. Driven by the
+                    // poster's OWN 30s tick, so it counts down instead of freezing.
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (minutesToExpiry > 0) "Will log as missed in ${minutesToExpiry}m"
+                        else "Logging this as missed",
+                        color = dockInk.copy(alpha = 0.5f),
+                        fontSize = 11.sp,
+                    )
                     Spacer(Modifier.height(12.dp))
-                    Text("Snooze for…", color = dockInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    // ux38 issue 2 (e) (vs play-02): ux37 had two controls for the same
+                    // verb — an outlined 'Reschedule' button opening a sheet, plus a
+                    // chip strip calling itself 'Snooze' that wrote a different thing.
+                    // play-02's poster owns one. Both now route through the SAME
+                    // callback, so the sheet and the chips are one choice, not two.
+                    Text("Log this for later", color = dockInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -689,13 +840,20 @@ private fun AlarmScreen(
                             .padding(horizontal = 4.dp),
                     ) {
                         SnoozeOptions.forEach { minutes ->
-                            val isDefault = minutes == snoozeDefault
-
+                            val at = System.currentTimeMillis() + minutes * 60_000L
+                            val selected = rescheduleSlotMillis > 0L &&
+                                kotlin.math.abs(rescheduleSlotMillis - at) <= 30_000L
                             Surface(
-                                onClick = { onReschedule(minutes) },
+                                // ux38 issue 2 (e): the chips and the sheet are ONE
+                                // control now — same callback, same write, one lit
+                                // chip. Re-tapping the lit one clears the plan.
+                                onClick = {
+                                    if (selected) onPlanReminder(0L) else onPlanReminder(at)
+                                },
                                 shape = CircleShape,
-                                color = if (isDefault) posterBottom else Color(0xFFE3E9FB),
-                                contentColor = if (isDefault) posterInk else dockInk,
+                                color = if (selected) posterBottom
+                                else Color(0xFFE3E9FB),
+                                contentColor = if (selected) posterInk else dockInk,
                                 modifier = Modifier.heightIn(min = 44.dp),
                             ) {
                                 Text(
@@ -708,9 +866,13 @@ private fun AlarmScreen(
                         }
                     }
                     Spacer(Modifier.height(6.dp))
+                    // ux38 issue 2 (e) (vs play-02): play-02 states the consequence
+                    // plainly. 'logs nothing, reminds then' is that phrasing — the chip
+                    // is a reminder, not a decision, and it says so.
                     Text(
-                        "Default ${snoozeDefault} min · change in Settings",
-                        color = dockInk.copy(alpha = 0.65f),
+                        "Pick a time later - logs nothing, reminds then. " +
+                            "Default ${snoozeDefault} min - change in Settings",
+                        color = dockInk.copy(alpha = 0.6f),
                         fontSize = 12.sp,
                     )
                 }
@@ -731,9 +893,12 @@ private fun AlarmScreen(
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Reschedule to", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text("Log this for later", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                // ux38 issue 2 (e) (vs play-02): the sheet used to promise "logs this
+                // dose as snoozed" while the chips next to it logged nothing. One
+                // control, one claim: pick a time, nothing is written, you're reminded.
                 Text(
-                    "Rings again at the time you pick and logs this dose as snoozed.",
+                    "Pick a time later - logs nothing, reminds you then.",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -742,7 +907,8 @@ private fun AlarmScreen(
                     Button(
                         onClick = {
                             showReschedule = false
-                            onReschedule(minutesUntil(timeState.hour, timeState.minute))
+                            onPlanReminder(System.currentTimeMillis() +
+                                minutesUntil(timeState.hour, timeState.minute) * 60_000L)
                         },
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text("Ring then") }

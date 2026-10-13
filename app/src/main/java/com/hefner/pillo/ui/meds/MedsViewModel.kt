@@ -67,6 +67,29 @@ class MedsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * ux38 issue 3 (2): the past-dose entry, on the surface that lists the meds. One
+     * write path (Repository.logManualPastDose), same as History's, so a back-fill is
+     * never a second way to lie about a day. (5) names the DOSE in the toast.
+     */
+    fun logPastDose(medId: Long, day: java.time.LocalDate, time: java.time.LocalTime) {
+        viewModelScope.launch {
+            val slotMillis = java.time.ZonedDateTime
+                .of(day, time, java.time.ZoneId.systemDefault())
+                .toInstant().toEpochMilli()
+            val (written, stockAfter) =
+                container.repository.logManualPastDose(medId, slotMillis, System.currentTimeMillis())
+            if (!written) {
+                _snack.emit(Snack("Already logged for that slot"))
+                return@launch
+            }
+            val name = container.repository.getMed(medId)?.name ?: "Dose"
+            val label = day.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d"))
+            val suffix = stockAfter?.let { " - $it left" } ?: ""
+            _snack.emit(Snack("$name logged for $label$suffix — not counted in the streak"))
+        }
+    }
+
     fun delete(id: Long, onDone: () -> Unit) {
         viewModelScope.launch {
             val name = container.repository.getEntity(id)?.name ?: "medication"

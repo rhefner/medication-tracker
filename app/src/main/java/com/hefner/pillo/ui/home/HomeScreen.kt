@@ -85,10 +85,20 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.domain.Medication
+import com.hefner.pillo.domain.ScheduleType
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import com.hefner.pillo.ui.components.AddRow
 import com.hefner.pillo.ui.components.HeroEmptyState
 import com.hefner.pillo.ui.components.MedIconChip
+import com.hefner.pillo.ui.components.MedSheet
+import com.hefner.pillo.ui.components.MedSheetData
+import com.hefner.pillo.ui.components.PanelRow
+import com.hefner.pillo.ui.components.PastDoseOption
+import com.hefner.pillo.ui.components.PastDoseSheet
 import com.hefner.pillo.ui.components.RowGroupPanel
+import com.hefner.pillo.ui.components.SkeletonPanel
+import com.hefner.pillo.ui.components.panelRow
 import com.hefner.pillo.ui.components.SectionHeader
 import com.hefner.pillo.ui.components.StatCard
 import com.hefner.pillo.ui.theme.pilloBrand
@@ -146,6 +156,16 @@ fun HomeScreen(
 
     // Snackbar feedback for dose actions (with Undo).
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+
+    // ux38 issue 0 (vs play-07): Home's row-level destination. ux37 made History's
+    // log rows destinations via LogDetailSheet and stopped there; the two lists a
+    // user taps 50 times a day (the day buckets, the PRN block) were left with no
+    // row target, so the med's whole life was reachable only via a trailing edit
+    // icon. Same one-row-of-UI-state pattern as ux37's `detailRow`.
+    var sheetMed by remember { mutableStateOf<Medication?>(null) }
+    // ux38 issue 3 (2): the honest past entry, now reachable from Home's confirmed-
+    // empty branch as well as History.
+    var showPastDose by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         viewModel.snack.collect { event ->
             val result = snackbarHostState.showSnackbar(
@@ -226,7 +246,11 @@ fun HomeScreen(
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .padding(padding)
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            // ux38 issue 5 (3) (vs play-06/07): an 8dp lattice, not a flat 10. The
+            // reference separates panels by 8dp and lets the panel's own dividers do
+            // the separating inside it; here every gap was 10dp, so header->panel,
+            // panel->panel and panel->header read identically.
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (showOnboarding) {
                 item(key = "onboarding") {
@@ -458,6 +482,15 @@ fun HomeScreen(
                     }
                 }
             }
+            // ux38 issue 1 (vs play-04): the load state. All three browse siblings
+            // (Home/History/Meds) declare `loading = true` and gate their EMPTY hero
+            // on `!loading`, so a cold start — Room query + settings.refresh() still
+            // in flight — served the poster that says "Nothing scheduled". play-04's
+            // rule is a browse surface is populated or silent, never apologetic, so
+            // while loading && nothing has arrived yet the list draws a skeleton.
+            if (state.loading && state.groups.isEmpty() && state.prnMeds.isEmpty()) {
+                item(key = "home-skeleton") { SkeletonPanel() }
+            }
             if (state.prnMeds.isNotEmpty()) {
                 // ux37 issue 0 (vs play-07): the PRN block is one panel of divided
                 // rows too (it was one Card per item). ux37 issue 1 (vs play-02/04):
@@ -479,7 +512,14 @@ fun HomeScreen(
                 item(key = "panel-prn") {
                     RowGroupPanel(
                         rows = state.prnMeds.map { med ->
-                            Modifier.animateItem() to @Composable {
+                            // ux38 issue 0 (vs play-07): the strip is the target. The
+                            // destination is the same med sheet every other surface
+                            // gives, so "what is this and when is it due" answers
+                            // identically from Home's buckets, its PRN block and Meds.
+                            PanelRow(
+                                modifier = Modifier.animateItem(),
+                                onClick = { sheetMed = med },
+                            ) {
                                 PrnRowContent(
                                     med = med,
                                     onLog = { viewModel.takePrn(med) },
@@ -524,15 +564,23 @@ fun HomeScreen(
                     // ux37 issue 5 (vs play-07): Home's ONE add control is this
                     // bucket's row 0 (the deleted FAB's job; ux35 F3 did exactly
                     // this on Meds and left Home unexamined).
-                    val addRow: Pair<Modifier, @Composable () -> Unit>? =
+                    val addRow: PanelRow? =
                         if (groupLabelIndex[group.label] == 0) {
-                            Modifier.animateItem() to @Composable { AddRow("Add medication", onAddMed) }
+                            PanelRow(Modifier.animateItem(), null) { AddRow("Add medication", onAddMed) }
                         } else {
                             null
                         }
                     RowGroupPanel(
                         rows = listOfNotNull(addRow) + group.items.map { dose ->
-                            Modifier.animateItem() to @Composable {
+                            // ux38 issue 0 (vs play-07): row target + chevron, the
+                            // pattern ux37 shipped for History's log rows. The inline
+                            // Take/Skip/Undo stay first-class (child buttons win the
+                            // hit test); the row itself answers the question that
+                            // used to require the edit icon.
+                            PanelRow(
+                                modifier = Modifier.animateItem(),
+                                onClick = { sheetMed = dose.med },
+                            ) {
                                 DoseRow(
                                     motionReduced = motionReduced,
                                     dose = dose,
@@ -547,6 +595,10 @@ fun HomeScreen(
                     )
                 }
             }
+            // ux38 issue 1 (3): `!state.loading` is what makes this a CONFIRMED empty
+            // dataset rather than an in-flight one, so the CTA the poster invites is
+            // only ever offered against a fact. No else-branch is needed here because
+            // the skeleton above owns the `loading && empty` window.
             if (state.groups.isEmpty() && !state.loading) {
                 // ux35 F4: hero/welcome appear with the same scaleIn entrance the
                 // celebration card uses (280ms), not a bare pop-in.
@@ -632,16 +684,27 @@ fun HomeScreen(
                             // the affordance are one thing. The PRN branch's caption
                             // now names the visible '+ Log dose' button below the
                             // fold instead of pointing vaguely "above".
+                            // ux38 issue 3 (2) (vs play-04): the poster used to say
+                            // "All caught up" whenever today's bucket happened to be
+                            // empty, which is a different claim from "there is nothing
+                            // to log". A slot that passed unlogged is exactly what
+                            // History's back-fill is for, so the CTA branches on what
+                            // the data actually says.
+                            val needsBackfill = state.unloggedToday > 0 &&
+                                state.pastDoseMedOptions.isNotEmpty()
                             HeroEmptyState(
-                                emoji = "🎉",
-                                headline = if (state.prnMeds.isEmpty()) "All caught up"
+                                emoji = if (needsBackfill) "📝" else "🎉",
+                                headline = if (needsBackfill) "A dose is missing from today"
+                                    else if (state.prnMeds.isEmpty()) "All caught up"
                                     else "All caught up for now",
-                                sub = if (state.prnMeds.isEmpty())
+                                sub = if (needsBackfill)
+                                    "Log it honestly and the day adds up - it never counts as a streak day"
+                                else if (state.prnMeds.isEmpty())
                                     "Add a medication and we'll remind you on time"
-                                    else "Log an as-needed dose any time with + Log dose",
-                                emphasisWord = "caught",
-                                ctaLabel = "Add medication",
-                                onCta = onAddMed,
+                                else "Log an as-needed dose any time with + Log dose",
+                                emphasisWord = if (needsBackfill) "honestly" else "caught",
+                                ctaLabel = if (needsBackfill) "Log past dose" else "Add medication",
+                                onCta = if (needsBackfill) { { showPastDose = true } } else onAddMed,
                             )
                         }
                     }
@@ -649,6 +712,95 @@ fun HomeScreen(
             }
             item { Spacer(Modifier.height(12.dp)) }
         }
+    }
+
+    // ux38 issue 0 (vs play-07): the row's destination. Not a nav route — one med of
+    // payload, no sheet host in the graph, and every action inside is a route the app
+    // already owns (the editor, the PRN log, History's back-fill, History itself).
+    sheetMed?.let { med ->
+        MedSheet(
+            data = medSheetData(med, state.clock24h),
+            onEditMedication = { sheetMed = null; onEditMed(med.id, null) },
+            onLogDose = if (med.schedule.type == ScheduleType.PRN) {{
+                sheetMed = null
+                viewModel.takePrn(med)
+            }} else null,
+            onLogPastDose = if (med.schedule.type == ScheduleType.PRN) null else {{
+                sheetMed = null
+                showPastDose = true
+            }},
+            onOpenHistory = { sheetMed = null; onOpenHistory() },
+            onDismiss = { sheetMed = null },
+        )
+    }
+
+    if (showPastDose) {
+        PastDoseSheet(
+            options = state.pastDoseMedOptions,
+            clock24h = state.clock24h,
+            onDismiss = { showPastDose = false },
+            onSubmit = { medId, day, time ->
+                viewModel.logPastDose(medId, day, time)
+                showPastDose = false
+            },
+        )
+    }
+}
+
+/**
+ * ux38 issue 0: the med sheet's payload. Built from the med the row belongs to plus
+ * the next few scheduled slots, formatted with the app's own clock — the same
+ * `nextOccurrenceAfter` walk Home's countdown uses, so "next" never disagrees.
+ */
+private fun medSheetData(med: Medication, clock24h: Boolean): MedSheetData {
+    val now = ZonedDateTime.now()
+    // The next few slots, day-labelled only when the day is not today — the sheet's
+    // "Next / Then" ladder is what play-07's meta line does, so the day matters and
+    // the time never contradicts Home's own countdown line.
+    val next = med.schedule.nextOccurrenceAfter(now)
+    val slots = buildList {
+        var cursor: ZonedDateTime? = next
+        var guard = 0
+        while (cursor != null && guard < 3) {
+            val here: ZonedDateTime = cursor!!
+            val day = here.toLocalDate()
+            val timeText = com.hefner.pillo.ui.util.TimeFmt.format(here.toLocalTime(), clock24h)
+            add(
+                if (day == now.toLocalDate()) timeText
+                else day.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d")) + " · " + timeText,
+            )
+            cursor = med.schedule.nextOccurrenceAfter(here)
+            guard++
+        }
+    }
+    return MedSheetData(
+        name = med.name,
+        strength = med.strength,
+        amount = med.amount,
+        icon = { MedIconChip(med.iconKey, med.colorArgb) },
+        nextSlots = slots,
+        scheduleSummary = scheduleSummary(med.schedule, clock24h),
+        active = med.active,
+        stockTracking = med.stockTrackingEnabled,
+        stockCount = med.stockCount,
+        refillThreshold = med.refillThreshold,
+        prn = med.schedule.type == ScheduleType.PRN,
+        notes = med.notes,
+    )
+}
+
+/** The schedule in words — same vocabulary Meds' row sub-line already uses. */
+private fun scheduleSummary(s: com.hefner.pillo.domain.Schedule, clock24h: Boolean): String {
+    val fmt = java.time.format.DateTimeFormatter.ofPattern(if (clock24h) "HH:mm" else "h:mm a")
+    return when (s.type) {
+        ScheduleType.PRN -> "As needed"
+        ScheduleType.DAILY -> "Daily at " + s.times.joinToString(", ") { it.format(fmt) }
+        ScheduleType.WEEKLY -> {
+            val days = s.daysOfWeek.sortedBy { it.value }
+                .joinToString(", ") { it.name.take(3).replaceFirstChar { c -> c.uppercase() } }
+            (if (days.isBlank()) "Weekly" else "$days at ") + s.times.joinToString(", ") { it.format(fmt) }
+        }
+        ScheduleType.INTERVAL -> "Every ${s.intervalDays} day(s) at " + s.times.joinToString(", ") { it.format(fmt) }
     }
 }
 
@@ -747,6 +899,17 @@ private fun DoseRow(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    // ux38 issue 3 (1/4): the row's scheduled time stays what it was,
+                    // and the fact that the LOG is out of band rides next to it. This
+                    // is the same "· Back-dated" fact History's row meta carries, so
+                    // Home no longer tells a different story about the same dose.
+                    if (dose.backfilled) {
+                        Text(
+                            " · Back-dated",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     if (sub != null) {
                         Spacer(Modifier.width(8.dp))
                         Text(
@@ -898,7 +1061,16 @@ private fun DoseActionsBlock(
 @Composable
 private fun TodayProgressRing(state: HomeState) {
     val total = state.groups.sumOf { g -> g.items.count { it.status != DoseUiStatus.UPCOMING } }
-    val taken = state.groups.sumOf { g -> g.items.count { it.status == DoseUiStatus.TAKEN || it.status == DoseUiStatus.LATE } }
+    // ux38 issue 3 (1) (vs play-04): the ring is today's arithmetic, and ux37 made
+    // the streak honest about back-filled rows while the ring went on crediting
+    // `scheduledAt`. A back-filled slot is still ONE slot; it is not CREDIT as a
+    // reminder the user actually had. Excluding it here keeps the ring's promise
+    // identical to the streak's, and the row itself states the fact either way.
+    val taken = state.groups.sumOf { g ->
+        g.items.count {
+            (it.status == DoseUiStatus.TAKEN || it.status == DoseUiStatus.LATE) && !it.backfilled
+        }
+    }
     val progress by animateFloatAsState(
         targetValue = if (total == 0) 0f else taken.toFloat() / total,
         animationSpec = tween(600),

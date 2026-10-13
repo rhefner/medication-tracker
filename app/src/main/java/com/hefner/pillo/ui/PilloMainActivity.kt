@@ -65,7 +65,11 @@ import com.hefner.pillo.PilloApp
 import com.hefner.pillo.data.SettingsStore
 import com.hefner.pillo.ui.calendar.CalendarScreen
 import com.hefner.pillo.ui.history.HistoryScreen
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hefner.pillo.ui.home.PlanLaunch
 import com.hefner.pillo.ui.home.HomeScreen
+import com.hefner.pillo.ui.home.HomeViewModel
 import com.hefner.pillo.ui.home.rememberMotionReduced
 import com.hefner.pillo.ui.medit.MedEditScreen
 import com.hefner.pillo.ui.meds.MedsScreen
@@ -92,6 +96,8 @@ class PilloMainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         refreshPerms()
+        // ux38 issue 2 (c): a cold start arrives here, not via onNewIntent.
+        offerPlanSlots(intent)
         setContent {
             val settings = PilloApp.get()?.container?.settings
             val snapshot by (settings?.flow ?: remember {
@@ -107,6 +113,27 @@ class PilloMainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshPerms()
+    }
+
+    /**
+     * ux38 issue 2 (c) (vs play-02): the alarm's "View medications" used to be a bare
+     * launch that landed on ordinary Home, which is not the window the poster counted.
+     * The day + slot set ride on the intent now, and Home reads them on its next
+     * composition. Parked outside the Activity because the screen's ViewModel is
+     * created lazily inside the composition, and a cold start reaches the composable
+     * before (or without) any second intent delivery.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        offerPlanSlots(intent)
+    }
+
+    /** ux38 issue 2 (c): parks the poster's window for Home's next composition. */
+    private fun offerPlanSlots(intent: Intent?) {
+        val slots = intent?.getLongArrayExtra(
+            com.hefner.pillo.alarm.AlarmActivity.EXTRA_PLAN_SLOTS,
+        )?.toList().orEmpty()
+        if (slots.isNotEmpty()) com.hefner.pillo.ui.home.PlanLaunch.offer(slots)
     }
 
     private fun refreshPerms() {
@@ -236,7 +263,15 @@ class PilloMainActivity : ComponentActivity() {
                 },
             ) {
                 composable("home") {
+                    // ux38 issue 2 (c): take the parked window exactly once, then let
+                    // Home's own state drive everything from here.
+                    val planSlots = remember { PlanLaunch.take() }
+                    val homeViewModel: HomeViewModel = viewModel()
+                    LaunchedEffect(planSlots) {
+                        if (planSlots.isNotEmpty()) homeViewModel.showPlanWindow(planSlots)
+                    }
                     HomeScreen(
+                        viewModel = homeViewModel,
                         onAddMed = { nav.navigate("edit?medId=0") },
                         onEditMed = { id, focus -> nav.navigate(if (focus == null) "edit?medId=$id" else "edit?medId=$id&focus=$focus") },
                         onOpenMeds = { nav.navigate("meds") { launchSingleTop = true } },

@@ -56,7 +56,16 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.domain.DoseAction
+import com.hefner.pillo.domain.Schedule
+import com.hefner.pillo.domain.ScheduleType
+import java.time.ZonedDateTime
 import com.hefner.pillo.ui.components.MedIconChip
+import com.hefner.pillo.ui.components.MedSheet
+import com.hefner.pillo.ui.components.MedSheetData
+import com.hefner.pillo.ui.components.PanelRow
+import com.hefner.pillo.ui.components.PastDoseSheet
+import com.hefner.pillo.ui.components.SkeletonPanel
+import com.hefner.pillo.ui.components.panelRow
 import com.hefner.pillo.ui.components.RowGroupPanel
 import com.hefner.pillo.ui.theme.pilloBrand
 import com.hefner.pillo.ui.components.SectionHeader
@@ -87,6 +96,16 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
     // and must be blue in both schemes. primaryContainer is green in dark, so the
     // wash now rides the brand's legible blue at the same 0.55 alpha.
     val brandSelection = pilloBrand().blueOnSurface.copy(alpha = 0.55f)
+    // ux38 issue 0 (vs play-07): the selected day's rows get the same destination the
+    // other lists give; the sheet explains the slot (which med, which slot, what the
+    // log says) instead of leaving the row as read-only text on past days.
+    var detailSlot by remember { mutableStateOf<CalSlot?>(null) }
+    var showPastDose by remember { mutableStateOf(false) }
+    // ux38 issue 1 (1) (vs play-04): Calendar is the one browse surface with NO load
+    // state — CalendarState had no `loading` member, so the first frame painted a whole
+    // month of total=0 heat cells under "the day is empty, not the app". play-04's
+    // rule: a calendar is populated or silent.
+    val loading = state.loading
 
     // Snackbar feedback for slot actions (with Undo), mirroring HomeScreen.
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
@@ -130,7 +149,11 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .padding(padding)
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            // ux38 issue 5 (3) (vs play-06/07): an 8dp lattice, not a flat 10. The
+            // reference separates panels by 8dp and lets the panel's own dividers do
+            // the separating inside it; here every gap was 10dp, so header->panel,
+            // panel->panel and panel->header read identically.
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // ux33 F3 (vs play-04): one rounded Card wraps the month header,
             // weekday rail, day grid and the heat legend. Heat now renders as a
@@ -177,6 +200,11 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                             }
                         }
                         Spacer(Modifier.height(4.dp))
+                        // ux38 issue 1 (1) (vs play-04): while the first combine
+                        // emission is in flight, every cell's `total` is 0, so the
+                        // grid is a month of blank heat cells — an apologetic browse
+                        // surface. Draw the day numbers only (silent) until data lands.
+                        val drawingHeat = !loading
                         // Day grid — the whole weight(1f)xaspectRatio cell is the tap
                         // target (48dp floor). Heat circle sits behind the numeral;
                         // selected/today keep their container-circle cue *around* it.
@@ -192,8 +220,12 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                                     val ratio = if (day != null && day.total > 0) {
                                         day.taken.toFloat() / day.total
                                     } else 0f
+                                    // ux38 issue 3 (1): a day whose only coverage came
+                                    // from a back-dose is not "covered as scheduled";
+                                    // the cell says so with the same word the row uses.
+                                    val dayBackfilled = day?.slots?.any { it.backfilled } == true
                                     val heatAlpha = when {
-                                        day == null || day.total == 0 -> 0f
+                                        !drawingHeat || day == null || day.total == 0 -> 0f
                                         ratio >= 1f -> 1f
                                         ratio > 0.99f -> 0.75f
                                         ratio >= 0.5f -> 0.45f
@@ -312,7 +344,14 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
 
             // Selected day slots
             val sel = state.selected
-            if (sel != null) {
+            // ux38 issue 1 (1) (vs play-04): the day panel is what "is the day empty?"
+            // is actually answered by, so while loading it draws 6 skeleton day cells
+            // and NO hero — the answer arrives with the data, not as a caption.
+            if (loading) {
+                item(key = "cal-loading") {
+                    CalendarSkeletonDays()
+                }
+            } else if (sel != null) {
                 item(key = "hdr-selected-day") {
                     // ux36 issue 3 (vs play-04): the selected-day header joins the
                     // shared section grammar — it was the same bare titleSmall
@@ -353,7 +392,14 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                 item(key = "panel-selected-${sel}") {
                     RowGroupPanel(
                         rows = state.selectedSlots.map { slot ->
-                            Modifier.animateItem() to @Composable {
+                            // ux38 issue 0 (vs play-07): Take/Skip stay inline (child
+                            // buttons win the hit test) and the row itself gains the
+                            // detail target every other list now carries — the day's
+                            // slots stop being read-only text.
+                            PanelRow(
+                                modifier = Modifier.animateItem(),
+                                onClick = { detailSlot = slot },
+                            ) {
                                 SlotRowContent(
                                     slot = slot,
                                     clock24h = state.clock24h,
@@ -373,6 +419,68 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
             }
         }
     }
+
+    // ux38 issue 0 (vs play-07): the row's destination.
+    detailSlot?.let { slot ->
+        SlotDetailSheet(slot = slot, clock24h = state.clock24h, onDismiss = { detailSlot = null })
+    }
+}
+
+/**
+ * ux38 issue 1 (1) (vs play-04): the calendar's load state is its own shape — six
+ * quiet day cells, not a list skeleton. The month grid is already drawn (silent), so
+ * this fills the one region whose answer is genuinely pending: the selected day.
+ */
+@Composable
+private fun CalendarSkeletonDays() {
+    SectionHeader("Loading this day")
+    SkeletonPanel(rows = 2, modifier = Modifier.padding(top = 4.dp))
+}
+
+/** Schedule in words — the same vocabulary Meds' row sub-line uses. */
+private fun scheduleSummaryOf(s: Schedule, clock24h: Boolean): String {
+    val fmt = java.time.format.DateTimeFormatter.ofPattern(if (clock24h) "HH:mm" else "h:mm a")
+    return when (s.type) {
+        ScheduleType.PRN -> "As needed"
+        ScheduleType.DAILY -> "Daily at " + s.times.joinToString(", ") { it.format(fmt) }
+        ScheduleType.WEEKLY -> {
+            val days = s.daysOfWeek.sortedBy { it.value }
+                .joinToString(", ") { it.name.take(3).replaceFirstChar { c -> c.uppercase() } }
+            (if (days.isBlank()) "Weekly" else "$days at ") + s.times.joinToString(", ") { it.format(fmt) }
+        }
+        ScheduleType.INTERVAL -> "Every ${s.intervalDays} day(s) at " + s.times.joinToString(", ") { it.format(fmt) }
+    }
+}
+
+/**
+ * ux38 issue 0: the slot's destination. Reuses the med sheet (schedule, supply, next
+ * slots, its history) because the row's question is the med's question; the extra
+ * facts specific to THIS slot — its time and whether it was logged late — are stated
+ * on the row's own status line and in the row itself.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SlotDetailSheet(slot: CalSlot, clock24h: Boolean, onDismiss: () -> Unit) {
+    val med = slot.med
+    MedSheet(
+        data = MedSheetData(
+            name = med.name,
+            strength = med.strength,
+            amount = med.amount,
+            icon = { MedIconChip(med.iconKey, med.colorArgb) },
+            nextSlots = listOf(TimeFmt.format(slot.slotMillis, clock24h)),
+            scheduleSummary = scheduleSummaryOf(med.schedule, clock24h),
+            active = med.active,
+            stockTracking = med.stockTrackingEnabled,
+            stockCount = med.stockCount,
+            refillThreshold = med.refillThreshold,
+            prn = med.schedule.type == ScheduleType.PRN,
+            notes = med.notes,
+        ),
+        onEditMedication = onDismiss,
+        onOpenHistory = onDismiss,
+        onDismiss = onDismiss,
+    )
 }
 
 @Composable
@@ -408,7 +516,11 @@ private fun SlotRowContent(
                 // ux37 issue 1: green = taken (dark puts that hue on `secondary`).
                 SlotStatus.TAKEN -> "Taken" to (if (pilloBrand().isDark) MaterialTheme.colorScheme.secondary
                     else MaterialTheme.colorScheme.primary)
-                SlotStatus.LATE -> "Late" to MaterialTheme.colorScheme.error
+                // ux38 issue 3 (1) (vs play-04): a back-filled row always lands in
+                // LATE by the same >1h rule, so "Late" alone hides the more important
+                // fact — this was logged from History after the day passed.
+                SlotStatus.LATE -> if (slot.backfilled) "Back-dated" to MaterialTheme.colorScheme.error
+                    else "Late" to MaterialTheme.colorScheme.error
                 SlotStatus.SKIPPED -> "Skipped" to MaterialTheme.colorScheme.outline
                 SlotStatus.MISSED -> "Missed" to MaterialTheme.colorScheme.error
                 SlotStatus.UPCOMING -> "Upcoming" to MaterialTheme.colorScheme.onSurfaceVariant

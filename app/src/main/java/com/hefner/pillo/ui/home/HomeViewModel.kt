@@ -9,6 +9,7 @@ import com.hefner.pillo.domain.DayAdherence
 import com.hefner.pillo.domain.DoseAction
 import com.hefner.pillo.domain.Medication
 import com.hefner.pillo.domain.StockLogic
+import com.hefner.pillo.ui.components.PastDoseOption
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,14 @@ data class DoseItem(
     val med: Medication,
     val slotMillis: Long,
     val status: DoseUiStatus,
+    /**
+     * ux38 issue 3 (1): the log behind this slot was written out of band (History's
+     * back-fill), so its `actionAt` is hours away from `slotMillis`. Home used to
+     * credit it as the slot itself — the ring counted a 19:30 entry as an 8:00 dose.
+     * Carrying the flag lets the row/ring say BACK-DATED / LATE instead, which is the
+     * same fact History's detail sheet already states.
+     */
+    val backfilled: Boolean = false,
 )
 
 data class DoseGroup(val label: String, val items: List<DoseItem>)
@@ -49,6 +58,21 @@ data class HomeState(
     val batteryOptDismissed: Boolean = false,
     /** ux33 F1: count of yesterday's unlogged (missed) slots, for the banner. */
     val missedYesterday: Int = 0,
+    /**
+     * ux38 issue 3 (2): today's slots with no log row, when there is at least one
+     * active scheduled med to attribute them to. That is exactly the population
+     * History's back-fill is for, and Home used to answer "All caught up" about it
+     * without ever offering the honest entry.
+     */
+    val unloggedToday: Int = 0,
+    /** ux37 issue 6 (hoisted ux38): active meds the back-fill sheet can attribute to. */
+    val pastDoseMedOptions: List<PastDoseOption> = emptyList(),
+    /**
+     * ux38 issue 2 (c): the alarm's "View N medications" hands Home a slot set. Those
+     * slots render normally, and the flag says WHY they are called out — so arriving
+     * from a poster that counted a window is visibly different from opening the app.
+     */
+    val highlightedSlots: Set<Long> = emptySet(),
 )
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
@@ -56,6 +80,19 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val container = requireNotNull(PilloApp.get()).container
 
     private val tick = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** ux38 issue 2 (c): the slots the alarm's poster sent the user to read. */
+    private val planSlots = kotlinx.coroutines.flow.MutableStateFlow<Set<Long>>(emptySet())
+
+    /** Called by HomeScreen when the alarm launched the app on a window. */
+    fun showPlanWindow(slots: List<Long>) {
+        planSlots.value = slots.toSet()
+    }
+
+    /** Clears the callout once the user navigates away / dismisses. */
+    fun clearPlanWindow() {
+        planSlots.value = emptySet()
+    }
 
     init {
         viewModelScope.launch {
@@ -78,6 +115,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             build(meds, logs, settings.clock24h).copy(
                 welcomeDismissed = settings.welcomeDismissed,
                 batteryOptDismissed = settings.batteryOptDismissed,
+                highlightedSlots = planSlots.value,
             )
         }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())
@@ -97,6 +135,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             med.active && med.schedule.type != com.hefner.pillo.domain.ScheduleType.PRN &&
                 med.schedule.occurrencesOn(today).any { it.atZone(zone).toInstant().toEpochMilli() > nowMillis }
         }
+        var unloggedToday = 0
         for (med in meds) {
             if (!med.active) continue
             if (med.schedule.type == com.hefner.pillo.domain.ScheduleType.PRN) continue
@@ -106,12 +145,22 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 if (slotMillis > nowMillis) {
                     items += DoseItem(med, slotMillis, statusFor(slotMillis, log, now))
                 } else if (log != null) {
-                    items += DoseItem(med, slotMillis, statusFor(slotMillis, log, now))
+                    // ux38 issue 3: `statusFor` keys on actionAt already, so a
+                    // back-dated TAKEN row already reads LATE here; carrying
+                    // log.manual makes the row say WHY it is late instead of leaving
+                    // the day's arithmetic to be explained only in History.
+                    items += DoseItem(med, slotMillis, statusFor(slotMillis, log, now), log.manual)
                 } else {
                     // Unlogged past slot today: keep visible all day as MISSED.
                     items += DoseItem(med, slotMillis, DoseUiStatus.MISSED)
+                    if (slotMillis <= nowMillis) unloggedToday++
                 }
             }
+        }
+        // An unlogged slot whose med has no other reason to be here is exactly what
+        // History's back-fill exists for, so Home's empty branch can name it honestly.
+        val hasScheduledMeds = meds.any {
+            it.active && it.schedule.type != com.hefner.pillo.domain.ScheduleType.PRN && it.schedule.isActive()
         }
         items.sortBy { it.slotMillis }
 
@@ -163,6 +212,18 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             clock24h = clock24h,
             hasUpcomingToday = hasUpcomingToday,
             missedYesterday = missedYesterday,
+            unloggedToday = if (hasScheduledMeds) unloggedToday else 0,
+            pastDoseMedOptions = meds.filter { it.active }
+                .map {
+                    PastDoseOption(
+                        id = it.id,
+                        name = it.name,
+                        amount = it.amount,
+                        stockCount = it.stockCount,
+                        tracked = it.stockTrackingEnabled,
+                    )
+                }
+                .sortedBy { it.name },
         )
     }
 
@@ -233,6 +294,34 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissWelcome() {
         viewModelScope.launch { container.settings.setWelcomeDismissed(true) }
+    }
+
+    /**
+     * ux38 issue 3 (2): Home's back-fill entry. Same write path History owns —
+     * `Repository.logManualPastDose`, no re-anchor, no streak credit — so there is
+     * one honest past entry, reachable from two surfaces. (3) routes it here rather
+     * than duplicating the sheet's write.
+     */
+    fun logPastDose(medId: Long, day: java.time.LocalDate, time: java.time.LocalTime) {
+        viewModelScope.launch {
+            val slotMillis = java.time.ZonedDateTime.of(day, time, java.time.ZoneId.systemDefault())
+                .toInstant().toEpochMilli()
+            val (written, stockAfter) =
+                container.repository.logManualPastDose(medId, slotMillis, System.currentTimeMillis())
+            if (!written) {
+                _snack.emit(Snack("Already logged for that slot"))
+                return@launch
+            }
+            // ux38 issue 3 (5): name the DOSE, not the bottle. The review's finding
+            // was that the toast reported `stockAfter` (an effect on supply) instead
+            // of what the write actually changed. Stock is the suffix when tracked.
+            val med = container.repository.getMed(medId)
+            val dayLabel = day.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d"))
+            val stockSuffix = stockAfter?.let { " - $it left" } ?: ""
+            _snack.emit(
+                Snack("${med?.name ?: "Dose"} logged for $dayLabel$stockSuffix — not counted in the streak"),
+            )
+        }
     }
 
     /** ux31 F1b: persist dismissal of the battery-optimization warning banner. */

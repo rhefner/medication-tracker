@@ -66,6 +66,35 @@ class AlarmScheduler(private val context: Context) {
     }
 
     /**
+     * ux38 issue 2 (e) (vs play-02): the only write path play-02's "later" control
+     * needs. play-02's poster says pick a time and nothing is logged — a REMINDER, not
+     * a SNOOZE that stamps an action. So the current slot is torn down and a plain
+     * MAIN alarm rings at [atMillis]; the log row is left untouched.
+     */
+    fun planReminder(medId: Long, schedule: Schedule?, currentSlotMillis: Long, atMillis: Long) {
+        if (atMillis <= System.currentTimeMillis()) return
+        cancel(medId, schedule)
+        arm(medId, atMillis, AlarmReceiver.KIND_MAIN, atMillis)
+    }
+
+    /**
+     * ux38 issue 2 (a): tear down the alarm for a slot that is ALREADY in the past —
+     * the ringing/overdue slot whose SNOOZE re-fire was armed by onStop() or an
+     * earlier snooze. [cancel] is forward-looking (it rebuilds candidates from the
+     * schedule's NEXT occurrences), so a past slot's re-fire is invisible to it and
+     * could outlive a "no more reminders" control. This cancels exactly one pair:
+     * (medId, slotMillis, MAIN + SNOOZE), including the persisted armed pairs.
+     */
+    fun cancelRinging(medId: Long, slotMillis: Long) {
+        listOf(AlarmReceiver.KIND_MAIN, AlarmReceiver.KIND_SNOOZE).forEach { kind ->
+            runCatching { manager.cancel(pendingIntent(medId, slotMillis, kind)) }
+            // Drop it from the in-process armed set too, so a later cancel() of this
+            // med cannot re-surface the same pair.
+            armed[medId]?.remove(slotMillis to kind)
+        }
+    }
+
+    /**
      * Tears down [medId]'s alarm state. Cancels everything tracked in-process AND the
      * MAIN/SNOOZE candidates deterministically rebuilt from [schedule]'s next
      * [CANCEL_CANDIDATE_SLOTS] slots: request codes and intent data are derived purely

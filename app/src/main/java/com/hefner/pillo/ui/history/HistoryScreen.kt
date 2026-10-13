@@ -70,7 +70,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.domain.DoseAction
 import com.hefner.pillo.ui.components.AddRow
 import com.hefner.pillo.ui.components.HeroEmptyState
+import com.hefner.pillo.ui.components.PanelRow
 import com.hefner.pillo.ui.components.RowGroupPanel
+import com.hefner.pillo.ui.components.SkeletonPanel
+import com.hefner.pillo.ui.components.panelRow
 import com.hefner.pillo.ui.theme.pilloBrand
 import com.hefner.pillo.ui.components.SectionEyebrow
 import com.hefner.pillo.ui.components.SectionHeader
@@ -250,6 +253,12 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                     }
                 }
             }
+            // ux38 issue 1 (vs play-04): the load window is drawn, not explained.
+            if (state.loading && state.rows.isEmpty()) {
+                item(key = "history-skeleton") { SkeletonPanel() }
+            }
+            // ux38 issue 1 (3): `!state.loading` makes this branch a CONFIRMED-empty
+            // statement, so its CTA only ever invites an action against a fact.
             if (state.rows.isEmpty() && !state.loading) {
                 // ux36 issue 5 + ux37 issue 6: the poster's CTA is the action that
                 // exists. Filters hide the rows -> clear them; nothing logged yet ->
@@ -270,6 +279,13 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                             else
                                 "Doses you take land here, day by day",
                             emphasisWord = "logged",
+                            // ux38 issue 3 (2): with the AddRow above always present,
+                            // the hero's job is the one thing the list cannot do:
+                            // restore the rows it hid.
+                            // ux38 issue 3 (2): filters hid rows -> clear them; an
+                            // empty log -> the honest past entry, which is what this
+                            // surface is for. (ux37's branch did the inverse: the
+                            // affordance appeared exactly when filtering had hidden it.)
                             ctaLabel = if (filtersOn) "Clear filters" else "Add past dose",
                             onCta = if (filtersOn) {
                                 {
@@ -286,10 +302,16 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
             // ux33 F7 / ux36 issue 3: the day groups own the shared SectionHeader.
             state.rows.map { it.dayLabel }.distinct().forEach { dayLabel ->
                 val dayCount = state.rows.count { it.dayLabel == dayLabel }
+                // ux38 issue 3 (4): the header now names the kind of day it is, so a
+                // day whose coverage came from a back-fill cannot read as a normal
+                // full day when scrolled past.
+                val backfilledCount = state.rows.count { it.dayLabel == dayLabel && it.log.manual }
                 item(key = "hdr-day-$dayLabel") {
                     SectionHeader(
                         text = dayLabel,
-                        value = "$dayCount doses",
+                        value = if (backfilledCount > 0)
+                            "$dayCount doses · $backfilledCount back-dated"
+                        else "$dayCount doses",
                         emphasisValue = dayLabel == todayLabel,
                     )
                 }
@@ -298,7 +320,13 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
             // ux37 issue 6 (vs play-04): the honest past entry leads the panels, so
             // it can never scroll under a day header. It only appears once there is
             // a log to back-fill INTO and at least one active med to attribute to.
-            if (state.rows.isNotEmpty() && state.pastMedOptions.isNotEmpty()) {
+            // ux38 issue 3 (2) (vs play-04): ux37's rule was backwards. "There are no
+            // rows yet" was the ONE case the entry hid behind — the first-run user was
+            // never offered the honest past entry at all — while a filtered-away view
+            // of a populated log silently deleted the button. The entry belongs to
+            // both: any time there is an active med to attribute a dose to, the row
+            // is offered; the hero's CTA is reserved for what it can actually do.
+            if (state.pastMedOptions.isNotEmpty()) {
                 item(key = "add-past-dose") {
                     AddRow("Add past dose", onClick = { showPastDose = true })
                 }
@@ -315,7 +343,12 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                 item(key = "panel-day-$dayLabel") {
                     RowGroupPanel(
                         rows = dayRows.map { row ->
-                            Modifier.animateItem() to @Composable {
+                            // ux38 issue 0: History is the reference ux37 shipped, so
+                            // its rows keep their own whole-row click target and stay
+                            // plain content in the panel (the row already IS the
+                            // destination; adding the panel's chevron wrapper here
+                            // would double the affordance ux37 already made honest).
+                            panelRow(Modifier.animateItem()) {
                                 HistoryRowContent(
                                     row = row,
                                     todayLabel = todayLabel,
@@ -473,11 +506,15 @@ private fun LogDetailSheet(
         SectionHeader("The entry")
         DetailLine("Scheduled", detail?.scheduledLabel ?: "—")
         DetailLine("Logged", detail?.loggedLabel ?: "—")
+        // ux38 issue 3 (3) (vs play-04): the detail sheet stated the fact and hid the
+        // consequence. Both halves get named here in the same breath, so the log's own
+        // destination is the place a back-dose explains itself.
         if (row.log.manual) {
             DetailLine(
                 "Entered later",
-                "You added this from History after the day passed, so it shows here " +
-                    "honestly and is not counted in your streak.",
+                "Logged ${row.timeLabel} for ${row.dayLabel} — counted as taken, " +
+                    "not in the streak. You added this from History after the day " +
+                    "passed, so nothing reminded you that day and the streak stays honest.",
             )
         }
         if (row.log.prn) DetailLine("Type", "As-needed (self-logged)")
