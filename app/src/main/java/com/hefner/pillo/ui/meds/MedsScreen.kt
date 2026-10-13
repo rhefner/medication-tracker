@@ -1,6 +1,10 @@
 package com.hefner.pillo.ui.meds
 
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.OutlinedButton
+import com.hefner.pillo.ui.components.HeroEmptyState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,8 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -137,33 +139,35 @@ fun MedsScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            // ux34 M4 (vs play-06 tracker card): the add affordance is a wide
+            // outlined action as the FIRST item, not just the FAB.
+            if (!state.loading) {
+                item(key = "add-medication") {
+                    OutlinedButton(
+                        onClick = { onEditMed(0L) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Add medication")
+                    }
+                }
+            }
             if (state.rows.isEmpty() && !state.loading) {
                 // ux25 Z2a: empty state matches the Home/Calendar emoji pattern
                 // and gives the promoted tab a working add affordance.
-                item {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 24.dp),
-                    ) {
-                        Text("💊", fontSize = 40.sp)
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "No medications yet",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            "Add your first med to get started",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Button(onClick = { onEditMed(0L) }) {
-                            Text("Add medication")
-                        }
-                    }
+                item(key = "empty-hero") {
+                    // ux34 H2 (vs play-01/05/08): hero card with CTA, not a caption.
+                    HeroEmptyState(
+                        emoji = "💊",
+                        headline = "Your meds live here",
+                        sub = "Add one and Pillo will remind you until it's taken",
+                        emphasisWord = "meds",
+                        ctaLabel = "Add medication",
+                        onCta = { onEditMed(0L) },
+                    )
                 }
             }
             // ux25 Z3d: Active/Archived section headers (rows arrive active-first).
@@ -197,13 +201,13 @@ fun MedsScreen(
             if (activeRows.isNotEmpty()) {
                 item(key = "hdr-active") { SectionHeader("Active") }
                 items(activeRows, key = { "active-${it.med.id}" }) { row ->
-                    MedRowCard(row = row, onEditMed = onEditMed, onDelete = { pendingDelete = row })
+                    MedRowCard(row = row, onEditMed = onEditMed)
                 }
             }
             if (archivedRows.isNotEmpty()) {
                 item(key = "hdr-archived") { SectionHeader("Archived") }
                 items(archivedRows, key = { "archived-${it.med.id}" }) { row ->
-                    MedRowCard(row = row, onEditMed = onEditMed, onDelete = { pendingDelete = row })
+                    MedRowCard(row = row, onEditMed = onEditMed)
                 }
             }
             item { Spacer(Modifier.height(12.dp)) }
@@ -249,7 +253,6 @@ private fun SectionHeader(text: String) {
 private fun MedRowCard(
     row: MedRow,
     onEditMed: (Long) -> Unit,
-    onDelete: () -> Unit,
 ) {
     val med = row.med
     Card(
@@ -280,11 +283,12 @@ private fun MedRowCard(
                     )
                 }
             }
-            // Trailing actions live in one fixed-min-width slot (like DoseActionsBlock)
-            // so the badge + icon buttons never push each other off-screen.
+            // ux34 M4 (vs play-06 tracker card): trailing is one status chip + a 20dp
+            // chevron — the whole row navigates to the editor, so Delete (and the
+            // redundant Edit button) live on the edit screen, not crammed here.
             Row(
-                modifier = Modifier.widthIn(min = 132.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.widthIn(min = 96.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 StatusBadge(
@@ -292,13 +296,12 @@ private fun MedRowCard(
                     if (med.active) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                IconButton(onClick = { onEditMed(med.id) }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.Edit, contentDescription = "Edit medication")
-                }
-                // ux25 Z4: Filled Delete for weight consistency with the nav bar icons.
-                IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete ${med.name}", tint = MaterialTheme.colorScheme.error)
-                }
+                Icon(
+                    Icons.Filled.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }

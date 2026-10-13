@@ -39,8 +39,8 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -52,6 +52,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,6 +71,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.domain.ScheduleType
@@ -185,8 +187,9 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
                 .verticalScroll(formScroll),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // ux23 X1a: fields group into section cards instead of one flat 12dp column.
-            SectionCard("Medication") {
+            // ux34 H1 (vs play-03): first panel gets the eyebrow + hairline divider; the
+// old Medication wall split into Details (<=4 fields) + Appearance.
+            SectionCard("Details", eyebrow = true) {
                 OutlinedTextField(
                     value = form.name,
                     onValueChange = { v -> vm.update { it.copy(name = v) } },
@@ -218,7 +221,9 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
                 )
+            }
 
+            SectionCard("Appearance") {
                 Text("Color", style = MaterialTheme.typography.titleSmall)
                 // ux29 D4: 44dp selectable swatches (Role.RadioButton + contentDescription)
                 // so TalkBack announces name + checked state; ring stays as visual cue.
@@ -271,8 +276,7 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
                     }
                 }
             }
-
-            SectionCard("Schedule") {
+            SectionCard("Schedule", eyebrow = true) {
                 // ux29 D2a: default 32dp FilterChip height (was heightIn(min=48.dp)).
                 // ux33 F6 (vs play-03): human labels instead of enum jargon.
                 // Map keeps single-time DAILY reading "Once daily" and multi-time
@@ -299,7 +303,7 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                     )
                     else -> {
-                        Text("Reminder times", style = MaterialTheme.typography.titleSmall)
+                        SubHeader("Times")
                         // ux29 D2c → ux32 G3: chip body tap now EDITs the time
                         // (picker prefilled) instead of silently deleting it; only
                         // the trailing Close icon removes. '+ Add time' prefills the
@@ -350,10 +354,7 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
                         if (form.scheduleType == ScheduleType.WEEKLY) {
                             // ux23 X1b: the label stays neutral; the empty-days error uses
                             // the one inline style (icon + error text) under the chips.
-                            Text(
-                                "Days of week",
-                                style = MaterialTheme.typography.titleSmall,
-                            )
+                            SubHeader("Days")
                             // ux29 D2b: day-pill row now mirrors the alarm's edge-fade
                             // Box (24dp transparent->surfaceVariant fades hint scrolling).
                             Box(
@@ -410,7 +411,7 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
                         if (form.scheduleType == ScheduleType.INTERVAL) {
                             // ux32 G4: preset chips + anchor-date picker; the raw
                             // 'Days' entry stays for values outside the presets.
-                            Text("Repeat every N days", style = MaterialTheme.typography.titleSmall)
+                            SubHeader("Repeat")
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf("1", "2", "3", "7").forEach { n ->
                                     FilterChip(
@@ -492,7 +493,7 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
                 }
             }
 
-            SectionCard("Supply") {
+            SectionCard("Supply", eyebrow = true) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -616,17 +617,49 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
     }
 }
 
-/** One card-wrapped editor section with a small bold header (ux23 X1a). */
+/**
+ * ux34 H1 (vs play-03/play-04): SectionCard draws its title — the editor used to be
+ * anonymous slabs because only `content` rendered. Pillo labels every panel: small
+ * primary eyebrow (uppercase, letterSpacing) + hairline divider under the first card,
+ * solid title on the others (play-04 uses the same header+hairline rhythm).
+ */
 @Composable
-private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun SectionCard(
+    title: String,
+    eyebrow: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content,
-        )
+        ) {
+            if (eyebrow) {
+                Text(
+                    title.uppercase(),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            } else {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+            }
+            content()
+        }
     }
 }
+
+/**
+ * ux34 H1: grouped sub-header inside a section card (Times / Days inside the
+ * Schedule card) so the wall of controls reads in labeled chunks.
+ */
+@Composable
+private fun SubHeader(title: String) {
+    Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+}
+
 
 /** One icon swatch cell (was duplicated twice inline, ux23 X1a dedupe). */
 @Composable

@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hefner.pillo.ui.components.HeroEmptyState
 import com.hefner.pillo.ui.components.MedIconChip
 import com.hefner.pillo.ui.components.StatCard
 import com.hefner.pillo.ui.util.StatusBadge
@@ -527,25 +528,17 @@ fun HomeScreen(
                             }
                         }
                     } else {
-                        // Pizzazz (ux20 T6): friendly empty state instead of a bare line.
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                        ) {
-                            Text("🎉", fontSize = 48.sp)
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                if (state.prnMeds.isEmpty()) "All caught up" else "All caught up for now",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                if (state.prnMeds.isEmpty()) "Add a medication to get started"
+                        // ux34 H2 (vs play-01/05/08): hero empty state — the "All caught
+                        // up" apology is now a royal-blue poster with an emphasis word.
+                        HeroEmptyState(
+                            emoji = "🎉",
+                            headline = if (state.prnMeds.isEmpty()) "All caught up"
+                                else "All caught up for now",
+                            sub = if (state.prnMeds.isEmpty())
+                                "Add a medication and we'll remind you on time"
                                 else "As-needed meds are listed above",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                            emphasisWord = "caught",
+                        )
                     }
                 }
             }

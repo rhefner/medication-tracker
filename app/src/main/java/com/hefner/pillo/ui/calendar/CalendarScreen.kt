@@ -52,6 +52,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.domain.DoseAction
 import com.hefner.pillo.ui.components.MedIconChip
+import com.hefner.pillo.ui.components.HeroEmptyState
 import com.hefner.pillo.ui.util.StatusBadge
 import com.hefner.pillo.ui.util.TimeFmt
 import java.time.DayOfWeek
@@ -287,18 +288,15 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                     )
                 }
                 if (state.selectedSlots.isEmpty()) {
-                    // Pizzazz (ux20 T6): friendly empty state.
+                    // ux34 H2 (vs play-01/05/08): hero empty state instead of a
+                    // 40sp emoji + caption apology.
                     item {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("🗓️", fontSize = 40.sp)
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "Nothing scheduled",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text("Pick a day to see its doses", style = MaterialTheme.typography.bodyMedium)
-                        }
+                        HeroEmptyState(
+                            emoji = "🗓️",
+                            headline = "Nothing scheduled",
+                            sub = "Pick a day to see its doses",
+                            emphasisWord = "Nothing",
+                        )
                     }
                 }
                 items(state.selectedSlots, key = { it.slotMillis.toString() + "-" + it.med.id }) { slot ->
