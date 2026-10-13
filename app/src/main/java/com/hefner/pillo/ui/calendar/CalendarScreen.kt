@@ -239,7 +239,25 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                                             .heightIn(min = 48.dp)
                                             .then(
                                                 if (day != null) {
-                                                    Modifier.clickable { viewModel.select(day.date) }
+                                                    // ux40 issue 1 (2) (vs play-06/07):
+                                                    // this is the only large clickable
+                                                    // region in the app whose ENTIRE
+                                                    // meaning is colour — heat alpha plus
+                                                    // an 8dp back-dated dot — so the cell
+                                                    // states its own heat as a number.
+                                                    // play-04 states adherence as numbers
+                                                    // with a legend; this converts the
+                                                    // alpha into that claim.
+                                                    Modifier
+                                                        .clickable { viewModel.select(day.date) }
+                                                        .semantics {
+                                                            contentDescription =
+                                                                "${day.date.dayOfMonth}, " +
+                                                                "${day.taken} of ${day.total} taken" +
+                                                                if (dayBackfilled) ", back-dated" else "" +
+                                                                if (isToday) ", today" else "" +
+                                                                if (day.date == state.selected) ", selected" else ""
+                                                        }
                                                 } else {
                                                     Modifier
                                                 },

@@ -79,6 +79,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,6 +106,7 @@ import com.hefner.pillo.ui.components.panelRow
 import com.hefner.pillo.ui.components.SectionHeader
 import com.hefner.pillo.ui.components.StatCard
 import com.hefner.pillo.ui.theme.pilloBrand
+import com.hefner.pillo.ui.theme.brandSelectionWash
 import com.hefner.pillo.ui.theme.pilloGroupGap
 import com.hefner.pillo.ui.util.StatusBadge
 import com.hefner.pillo.ui.util.StatusVariant
@@ -523,6 +526,10 @@ fun HomeScreen(
                             Icon(
                                 Icons.Default.NotificationsActive,
                                 contentDescription = null,
+                                // ux40 issue 3 (2) (vs play-07): the callout's icon is
+                                // STATE ink, so brand blue; SectionHeader's VALUE text is
+                                // the app's only emphasis-VALUE role and stays gold. No
+                                // screen carries gold and blue emphasis at once.
                                 tint = pilloBrand().blueOnSurface,
                             )
                             // ux38 issue 2 (c): named, not counted. The poster already
@@ -933,8 +940,11 @@ private fun DoseRow(
     val rowTint = when {
         // ux39 issue 1: a stepped-away slot reads DUE-washed regardless of its bucket,
         // because that is the wash this app already uses to mean "this one is live".
-        steppedAway -> brand.blueOnSurface.copy(alpha = 0.10f)
-        dose.status == DoseUiStatus.DUE -> brand.blueOnSurface.copy(alpha = 0.10f)
+        // ux40 issue 3 (3) (vs play-03): the DUE wash is THE app's selection wash at
+        // one number, not this screen's 0.10 — same wash the nav pill, the preset row and
+        // the calendar's selected day now wear, so "live/you-are-here" is one treatment.
+        steppedAway -> brandSelectionWash()
+        dose.status == DoseUiStatus.DUE -> brandSelectionWash()
         dose.status == DoseUiStatus.MISSED -> MaterialTheme.colorScheme.error.copy(alpha = 0.10f)
         else -> MaterialTheme.colorScheme.surface
     }
@@ -1113,14 +1123,35 @@ private fun DoseActionsBlock(
                         modifier = Modifier.padding(bottom = 2.dp),
                     )
                 }
+                // ux40 issue 1 (1) (vs play-06/07): a reader that never reaches the
+                // Snackbar gets the same claim from the control it just tapped. The
+                // strings are HomeViewModel's own, resolved from the write's outcome,
+                // so there is no second vocabulary to drift — plumbing, not invention.
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(
                         onClick = onTake,
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            // ux40 issue 1 (1) (vs play-06/07): the same result the
+                            // Snackbar carries, stated on the control. Compose 1.7.6 has
+                            // no `onClickLabel` (verified against the shipped
+                            // SemanticsProperties), so this app's route is
+                            // contentDescription — the loop's own precedent from ux36's
+                            // colour swatches.
+                            .semantics {
+                                contentDescription = if (status == DoseUiStatus.MISSED)
+                                    "Take now - this dose logs as taken"
+                                else "Take - this dose logs as taken"
+                            },
                     ) { Text(if (status == DoseUiStatus.MISSED) "Take now" else "Take") }
                     TextButton(
                         onClick = onSkip,
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics {
+                                contentDescription = "Skip - logs this dose as skipped, " +
+                                    "won't remind again"
+                            },
                     ) { Text("Skip") }
                 }
             }
@@ -1136,7 +1167,9 @@ private fun DoseActionsBlock(
                 if (status in listOf(DoseUiStatus.TAKEN, DoseUiStatus.LATE, DoseUiStatus.SKIPPED)) {
                     TextButton(
                         onClick = onUndo,
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics { contentDescription = "Undo - reverts this entry and restores stock if tracked" },
                     ) { Text("Undo") }
                 }
                 Spacer(Modifier.width(4.dp))

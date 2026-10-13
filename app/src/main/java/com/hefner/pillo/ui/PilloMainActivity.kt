@@ -78,6 +78,7 @@ import com.hefner.pillo.ui.settings.SettingsScreen
 import com.hefner.pillo.ui.theme.PilloTheme
 import com.hefner.pillo.ui.theme.pilloBrand
 import com.hefner.pillo.ui.theme.panel
+import com.hefner.pillo.ui.theme.brandSelectionWash
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -377,7 +378,9 @@ private fun RowScope.NavTab(
         // turned green on a dark-OS device. It now wears pilloBrand().blue — the one
         // blue that is blue in both schemes — with the same white ink.
         val brand = pilloBrand()
-        val pillFill = if (selected) brand.blue.copy(alpha = 0.22f) else Color.Transparent
+        // ux40 issue 3 (3) (vs play-03): selection is ONE wash, and the nav pill is
+        // one of its four consumers — 0.22 was this screen's private opinion.
+        val pillFill = if (selected) brandSelectionWash() else Color.Transparent
         val iconInk = if (selected) brand.blue
         else MaterialTheme.colorScheme.onSurfaceVariant
         Box(

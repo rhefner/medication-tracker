@@ -81,6 +81,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.domain.ScheduleType
 import com.hefner.pillo.ui.theme.pilloBrand
 import com.hefner.pillo.ui.theme.preset
+import com.hefner.pillo.ui.theme.brandSelectionWash
 import com.hefner.pillo.ui.util.MedIcons
 import com.hefner.pillo.ui.util.TimeFmt
 import java.time.DayOfWeek
@@ -738,7 +739,9 @@ private fun ScheduleRow(
             // from the ladder, not spelled twice. ux36 called it out as the one
             // explicit value that survives; ux39 keeps it explicit-in-one-place only.
             .clip(MaterialTheme.shapes.preset)
-            .background(if (selected) brand.blue.copy(alpha = 0.12f) else surface)
+            // ux40 issue 3 (3) (vs play-03): the preset ladder's selection is the same
+            // wash everywhere else in the app now, not 0.12 by this screen's preference.
+            .background(if (selected) brandSelectionWash() else surface)
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
                 color = if (selected) brand.blue else MaterialTheme.colorScheme.outlineVariant,

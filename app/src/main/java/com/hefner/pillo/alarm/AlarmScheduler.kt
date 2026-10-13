@@ -79,10 +79,32 @@ class AlarmScheduler(private val context: Context) {
      * cleared by [cancel], so no dead plan can outlive the alarm.
      */
     fun planReminder(medId: Long, schedule: Schedule?, currentSlotMillis: Long, atMillis: Long) {
-        if (atMillis <= System.currentTimeMillis()) return
+        // ux40 issue 2 (2) (vs play-01/04): a stale tap — a plan whose moment has already
+        // passed — used to return having done NOTHING, leaving `planned_<medId>` set with
+        // no alarm behind it, which is exactly the residue issue 2 is about. A tap the
+        // poster should never have offered still gets a clean slate: tear the plan record
+        // down and leave the scheduled chain as it is.
+        if (atMillis <= System.currentTimeMillis()) {
+            clearPlanned(medId)
+            return
+        }
         cancel(medId, schedule)
         arm(medId, atMillis, AlarmReceiver.KIND_MAIN, atMillis)
         prefs.edit().putLong(plannedKey(medId), atMillis).apply()
+    }
+
+    /**
+     * ux40 issue 2 (vs play-01/04): the ONE owner of the `planned_<medId>` record's
+     * removal. play-01/04's rule is that a metric always ships its action, so the
+     * widget's "reminds 3:17" line must be falsifiable by the alarm that would actually
+     * fire. ux39 wrote the key only on the ARM path, so every clear path and every
+     * terminal decision left it set: `plannedReminders()` kept returning a timestamp
+     * nothing would ever fire and `NextDoseCalc` kept printing it until the value aged
+     * past 'now' on its own. One owner, three callers — the plan clear, the terminal
+     * decision, and the skip-all teardown.
+     */
+    fun clearPlanned(medId: Long) {
+        prefs.edit().remove(plannedKey(medId)).apply()
     }
 
     /**

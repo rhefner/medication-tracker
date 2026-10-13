@@ -37,6 +37,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.color.ColorProvider
 import com.hefner.pillo.PilloApp
 import com.hefner.pillo.domain.DoseAction
+import com.hefner.pillo.domain.UxDecision
 import com.hefner.pillo.ui.PilloMainActivity
 import com.hefner.pillo.ui.util.TimeFmt
 import java.time.ZonedDateTime
@@ -83,19 +84,19 @@ object NextDoseCalc {
                 slotMillis = t.toInstant().toEpochMilli(),
             )
         }
-        // Planned reminders: only a reminder for a med that is still active, and only
-        // one that is still in the future (AlarmScheduler's accessor already filters
-        // the past, so a plan that already rang never pins the widget).
+        // ux40 issue 2 (3) (vs play-01/04): the plan is a CLAIM, not a residue. A med that
+        // owns a terminal decision row at/after the planned moment has already answered
+        // the dose, so its `planned_<medId>` record contributes nothing — `livePlans` is
+        // the pure shape `UxDecision` owns, asserted in NextDosePrecedenceTest.
+        val logs = app.container.repository.getAllLogs()
+        val activeIds = meds.map { it.id }.toSet()
         val scheduler = com.hefner.pillo.alarm.AlarmScheduler(context)
-        val planned = scheduler.plannedReminders()
-            .mapNotNull { (id, at) ->
-                val m = meds.firstOrNull { it.id == id } ?: return@mapNotNull null
-                m to at
-            }
-            .minByOrNull { it.second }
-            ?.let { (m, at) ->
-                val z = java.time.Instant.ofEpochMilli(at).atZone(now.zone)
-                NextDose(m.name, TimeFmt.format(z.toLocalTime(), clock24h), m.id, at, planned = true)
+        val planned = UxDecision.livePlans(scheduler.plannedReminders(), logs, activeIds, System.currentTimeMillis())
+            .minByOrNull { it.atMillis }
+            ?.let { entry ->
+                val m = meds.first { it.id == entry.medId }
+                val z = java.time.Instant.ofEpochMilli(entry.atMillis).atZone(now.zone)
+                NextDose(m.name, TimeFmt.format(z.toLocalTime(), clock24h), m.id, entry.atMillis, planned = true)
             }
         return listOfNotNull(scheduled, planned).minByOrNull { it.slotMillis }
     }

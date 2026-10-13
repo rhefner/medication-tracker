@@ -49,6 +49,9 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.TimePicker
@@ -89,6 +92,7 @@ import com.hefner.pillo.PilloApp
 import com.hefner.pillo.data.SettingsStore
 import com.hefner.pillo.domain.DoseAction
 import com.hefner.pillo.domain.Medication
+import com.hefner.pillo.domain.UxDecision
 import com.hefner.pillo.ui.util.MedIcons
 import com.hefner.pillo.ui.theme.PilloTheme
 import com.hefner.pillo.ui.theme.pilloBrand
@@ -105,7 +109,7 @@ import kotlinx.coroutines.launch
  * elapsed line that stays true while the alarm rings. None of it changes what gets
  * logged — every control still writes an honest row, and "view" writes none.
  */
-private const val TICK_EVERY_MILLIS = 30_000L
+private const val TICK_EVERY_MILLIS = UxDecision.TICK_EVERY_MILLIS
 
 /** The window the alarm owns — the same 30 minutes the expiry is armed for, so
  *  "Skip all" resolves exactly what the poster could still have reminded about. */
@@ -146,14 +150,34 @@ class AlarmActivity : ComponentActivity() {
      * version of the same number.
      */
     private var unresolvedNames by mutableStateOf<List<String>>(emptyList())
-    /** ux37 issue 2: the alarm's own 30s tick — see the note on [AlarmScreen]. */
+    /**
+     * ux37 issue 2: the alarm's own 30s tick — see the note on [AlarmScreen].
+     */
     private var ticker by mutableStateOf(0)
+
+    /**
+     * ux40 issue 0 (1) (vs play-02): the poster's 'later' ladder, computed ONCE per
+     * ticker pass instead of inside the composition. Before this the composable derived
+     * `at = System.currentTimeMillis() + minutes * 60_000L` on every recomposition, so
+     * the 30s tick slid each chip's armed epoch away from the value its own label
+     * printed — after three ticks '5 min' promised 5 minutes from a clock 90 seconds
+     * newer. The ladder is now a frozen value the ticker refreshes, so the label, the
+     * epoch and the lit/unlit test all resolve to one decision (see
+     * [com.hefner.pillo.domain.UxDecision.planLadder]).
+     */
+    private var planChips by mutableStateOf<List<UxDecision.PlanChip>>(emptyList())
     private var themeMode by mutableStateOf("system")
     private var dynamicColor by mutableStateOf(false)
     private var snoozeDefault by mutableStateOf(10)
     private var autoSnoozeInCall by mutableStateOf(true)
     private var clock24h by mutableStateOf(false)
     private var alarmSoundUri by mutableStateOf("")
+    /**
+     * ux40 issue 5 (3) (vs play-02): the poster's speaker chip is a control, so it owns
+     * the state it shows. `true` = ringing (the default: a ringing poster sounds), and
+     * tapping it stops/starts the same MediaPlayer `startRinging` owns.
+     */
+    private var soundOn by mutableStateOf(true)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -206,6 +230,10 @@ class AlarmActivity : ComponentActivity() {
                     unresolvedCount = unresolvedSlots,
                     otherMedNames = unresolvedNames,
                     elapsedTick = ticker,
+                    // ux40 issue 0 (1): the ladder the poster renders is the
+                    // ladder the Activity armed — the composable no longer
+                    // derives any epoch from a live clock.
+                    planChips = planChips,
                     // ux38 issue 2 (d) (vs play-02): the 30-minute EXPIRED write was a
                     // silent event; the tick now makes it visible while it is still a
                     // choice the user can make.
@@ -229,7 +257,12 @@ class AlarmActivity : ComponentActivity() {
                     onSnoozeNow = { minutes -> snoozeAndLog(minutes) },
                     rescheduleSlotMillis = plannedReminderMillis,
                     onViewMedications = { openDayPlan() },
-                )
+                            // ux40 issue 5 (3): the speaker chip's handler. Same effect as
+                            // Settings' preview (play / stop the chosen alarm sound) and
+                            // the same `stopRinging` semantics the poster already owns.
+                            onToggleSound = { on -> applySoundOn(on) },
+                            soundOn = soundOn,
+                        )
             }
         }
     }
@@ -249,12 +282,21 @@ class AlarmActivity : ComponentActivity() {
         tickerRunnable = Runnable {
             if (isResolved) return@Runnable
             ticker += 1
+            // ux40 issue 0 (1): one decision per tick. The ladder and the honest "N
+            // waiting" count are recomputed together off the SAME clock reading, so the
+            // value a chip prints and the value it arms can no longer disagree — the
+            // old bug was that only the count was refreshed and the chips re-derived
+            // their epochs from a live clock inside the composition.
+            planChips = UxDecision.planLadder(SettingsStore.SNOOZE_OPTIONS, snoozeDefault, System.currentTimeMillis())
             // The tick refreshes both the elapsed clock and the honest "N waiting"
             // count (a user may have resolved something from a notification).
             lifecycleScope.launch { refreshWindow() }
             tickerHandler.postDelayed(tickerRunnable!!, TICK_EVERY_MILLIS)
         }
         tickerHandler.postDelayed(tickerRunnable!!, TICK_EVERY_MILLIS)
+        // ux40 issue 0 (1): arm the first ladder immediately so a poster that has not
+        // had a tick yet still shows a frozen decision rather than a live-derived one.
+        planChips = UxDecision.planLadder(SettingsStore.SNOOZE_OPTIONS, snoozeDefault, System.currentTimeMillis())
     }
 
     private fun stopTicker() {
@@ -351,6 +393,11 @@ class AlarmActivity : ComponentActivity() {
             med?.let { m ->
                 container.scheduler.cancel(medId, m.schedule)
                 container.scheduler.cancelRinging(medId, slotMillis)
+                // ux40 issue 2 (1) (vs play-01/04): `cancelRinging` removes intents and
+                // armed pairs, NOT the plan key, so the ringing med's own plan record
+                // used to survive "Skip all" and keep the widget's "reminds" claim alive
+                // for a med whose whole window just got skipped. Third caller, same owner.
+                container.scheduler.clearPlanned(medId)
             }
             // ux38 issue 4 (2) (vs play-01/04): a metric always ships its action, and
             // the home-screen widget is that metric. logDose already repaints it; a
@@ -401,6 +448,11 @@ class AlarmActivity : ComponentActivity() {
                 runCatching {
                     container.scheduler.scheduleNext(medId, m.schedule, java.time.ZonedDateTime.now())
                 }
+                // ux40 issue 2 (1) (vs play-01/04): one owner, three callers. A plan
+                // cleared by a re-tap must not survive as the widget's "reminds" line —
+                // `planReminder`'s own early-return covers the stale tap, this covers
+                // the deliberate one, and both route through `clearPlanned`.
+                runCatching { container.scheduler.clearPlanned(medId) }
             }
             // ux39 issue 3 (2): the repaint now rides AFTER the scheduler write, so the
             // number it shows is the plan the user just made, not the plan they left.
@@ -432,6 +484,19 @@ class AlarmActivity : ComponentActivity() {
      * slots ride along as extras, and Home's `onNewIntent` reads them to select that
      * day and surface exactly those rows — the poster's promise is kept by the app.
      */
+    /**
+     * ux40 issue 4 (2) / issue 6 (2) (vs play-05): "View N medications" puts a day marker
+     * on Home when the poster's window belongs to another date. ux39's rule was "the slot
+     * is not today"; this extends it honestly to "the WINDOW crosses today", which is
+     * what the enumeration actually straddles — a 23:45 slot with a 30-minute window
+     * reaches across midnight, so the pairs the poster counted live on two dates and
+     * calling them today's would be the lie. Pure so PlanDayHandoffTest can assert it.
+     */
+    private fun shouldSend(slotMillis: Long, today: java.time.LocalDate, windowMillis: Long): Boolean =
+        UxDecision.windowCrossesDay(slotMillis, windowMillis, java.time.ZoneId.systemDefault()) ||
+            java.time.Instant.ofEpochMilli(slotMillis).atZone(java.time.ZoneId.systemDefault())
+                .toLocalDate() != today
+
     private fun planIntent(): android.content.Intent =
         android.content.Intent(this, com.hefner.pillo.ui.PilloMainActivity::class.java).apply {
             addFlags(
@@ -439,13 +504,9 @@ class AlarmActivity : ComponentActivity() {
                     android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP,
             )
-            // ux39 issue 1 (3) (vs play-02): the day this window belongs to. It is
-            // only ever non-today if the alarm itself is standing in for a future
-            // slot's window, in which case Home must not present yesterday's rows as
-            // today's — so the marker is honest and conditional, never a decoration.
-            if (java.time.Instant.ofEpochMilli(slotMillis).atZone(java.time.ZoneId.systemDefault())
-                    .toLocalDate() != java.time.LocalDate.now()
-            ) {
+            // ux39 issue 1 (3) (vs play-02): the day this window belongs to, only when
+            // the marker is information rather than noise — see [shouldSend].
+            if (shouldSend(slotMillis, java.time.LocalDate.now(), AlarmExpiryWindow)) {
                 putExtra(
                     EXTRA_PLAN_DAY,
                     java.time.Instant.ofEpochMilli(slotMillis).atZone(java.time.ZoneId.systemDefault())
@@ -519,6 +580,13 @@ class AlarmActivity : ComponentActivity() {
                 // later re-fires from re-notifying.
                 if (m != null) {
                     container.repository.logDose(m, slotMillis, action)
+                    // ux40 issue 2 (1) (vs play-01/04): a terminal decision settles the
+                    // plan too. Until now `planned_<medId>` survived every decision and
+                    // `NextDoseCalc` kept printing "reminds 3:17" for an alarm that would
+                    // never fire. The decision is what clears the claim.
+                    if (action != DoseAction.SNOOZED) {
+                        runCatching { container.scheduler.clearPlanned(medId) }
+                    }
                     // ux38 issue 4 (2) (vs play-01/04): logDose repaints the widget for
                     // the log write; a SNOOZED re-fire is a different next-dose and is
                     // armed after that hook runs, so the repaint would read the old
@@ -553,6 +621,22 @@ class AlarmActivity : ComponentActivity() {
 
     private fun doSnooze(minutes: Int) {
         complete(DoseAction.SNOOZED, snoozeMinutes = minutes)
+    }
+
+    /**
+     * ux40 issue 5 (3) (vs play-02): the poster's speaker chip is a CONTROL. `on` stops
+     * or starts the very MediaPlayer `startRinging`/`stopRinging` own — the same effect
+     * Settings' preview achieves with its own Ringtone handle, reached here through the
+     * poster's existing audio path rather than a second player.
+     */
+    private fun applySoundOn(on: Boolean) {
+        soundOn = on
+        if (on) {
+            // A resolved poster does not restart audio; a ringing one does.
+            if (!isResolved) startRinging()
+        } else {
+            stopRinging()
+        }
     }
 
     private fun startRinging() {
@@ -621,6 +705,14 @@ private fun AlarmScreen(
     unresolvedCount: Int,
     otherMedNames: List<String>,
     elapsedTick: Int,
+    /**
+     * ux40 issue 0 (1) (vs play-02): the poster's 'later' ladder, built ONCE per ticker
+     * pass by the Activity. Each chip carries the epoch its tap arms, so the printed
+     * label and the armed value are one decision rather than two derivations of a live
+     * clock. Passing `0` for an epoch is not valid: an empty list means "not laddered
+     * yet", and the strip renders nothing rather than a live-computed promise.
+     */
+    planChips: List<UxDecision.PlanChip>,
     minutesToExpiry: Long,
     onTaken: () -> Unit,
     onSkipAll: () -> Unit,
@@ -630,6 +722,10 @@ private fun AlarmScreen(
     onSnoozeNow: (Int) -> Unit,
     rescheduleSlotMillis: Long,
     onViewMedications: () -> Unit,
+    // ux40 issue 5 (3) (vs play-02): the speaker chip is a CONTROL, not an indicator —
+    // same handler semantics as Settings' preview (play the sound / stop it).
+    onToggleSound: (Boolean) -> Unit,
+    soundOn: Boolean,
 ) {
     val time = TimeFmt.format(slotMillis, clock24h)
     // ux37 issue 2 (d) (vs ux28 C1b): this line used to be computed ONCE, so while
@@ -657,6 +753,18 @@ private fun AlarmScreen(
     val posterAccent = brand.yellow
     val dockBase = Color(0xFFF7F3EA)
     val dockInk = Color(0xFF14213D)
+    // ux40 issue 5 (3) (vs play-02): the poster's audited-decorative set is ONE place,
+    // four numbers, on the poster's own ramp — `posterDim` is what a resting chip/wash
+    // wears (was `Color(0xFFE3E9FB)`), `posterWash` is the translucent pill fill (was
+    // `Color.White.copy(alpha = 0.16f)`), `posterMute` is the icon-that-leads-the-label
+    // tint (was `posterInk.copy(alpha = 0.8f)`), `posterOnInk` is dark ink worn ON the
+    // gradient (was `0xFF14213D` used as the chip's unlit contentColor). Nothing here
+    // reads off the color scheme, so the poster stays a poster in both themes; what
+    // changed is that there is no longer a literal per call site to drift apart.
+    val posterDim = Color(0xFFE3E9FB)
+    val posterWash = Color.White.copy(alpha = 0.16f)
+    val posterMute = posterInk.copy(alpha = 0.8f)
+    val posterOnInk = dockInk
     val headline = if (overdueMin >= 1) "YOUR DOSE IS " to "WAITING" else "TIME TO TAKE YOUR " to "MEDS"
 
     Box(
@@ -673,42 +781,74 @@ private fun AlarmScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(24.dp),
             ) {
-                // Pale circular speaker chip (play-02), top-right; honest status chip
-                // sits beside it.
+                // ux40 issue 5 (3) (vs play-02): play-02's speaker chip is a CONTROL, not
+                // an indicator — it sits in the poster's corner, apart from the text, the
+                // way a button does. It now taps: same semantics as Settings' preview
+                // (play the alarm sound / stop it), so the poster's sound is answerable
+                // without leaving the screen. ux33 F2's "audited decorative" claim stays
+                // true for the poster's CHROME (gradient + inks, audited constant); this
+                // chip is no longer chrome, so it states its own state for a reader.
+                // 48dp floor per ux40 issue 1 (3) — one floor, everywhere.
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // ux37 issue 2 (a) + ux39: the honest status word (RINGING / STILL
+                    // WAITING) is a caption about the moment, not an affordance.
                     Text(
                         text = if (overdueMin >= 1) "STILL WAITING" else "RINGING",
                         color = posterAccent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .background(Color.White.copy(alpha = 0.18f), CircleShape),
-                        contentAlignment = Alignment.Center,
+                    Surface(
+                        onClick = { onToggleSound(!soundOn) },
+                        shape = CircleShape,
+                        color = posterWash,
+                        contentColor = posterInk,
+                        modifier = Modifier.semantics {
+                            contentDescription =
+                                if (soundOn) "Alarm sound on - tap to stop"
+                                else "Alarm sound off - tap to play"
+                        },
                     ) {
-                        Icon(
-                            Icons.Default.VolumeUp,
-                            contentDescription = "Alarm ringing",
-                            tint = posterInk,
-                            modifier = Modifier.size(24.dp),
-                        )
+                        Box(
+                            modifier = Modifier.size(48.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                if (soundOn) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
+                                contentDescription = null,
+                                tint = posterInk,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
                     }
                 }
-                Spacer(Modifier.height(24.dp))
-                // ux33 F2: huge uppercase poster headline, one yellow-emphasis word.
+                Spacer(Modifier.height(16.dp))
+                // ux40 issue 5 (2) (vs play-02): play-02's loudest thing is the WORD, and
+                // it is TWO lines with a step — a small uppercase lead-in over a much
+                // bigger emphasis line. Ours was one 34sp line with the TIME at 44sp,
+                // which made the poster loud about a clock. Now: lead-in 20sp uppercase,
+                // emphasis 60sp Black, and the scheduled time sits below as the detail.
                 Text(
-                    text = buildAnnotatedString {
-                        withStyle(SpanStyle(color = posterInk)) { append(headline.first) }
-                        withStyle(SpanStyle(color = posterAccent)) { append(headline.second) }
-                    },
-                    fontSize = 34.sp,
+                    text = headline.first.trim().uppercase(),
+                    color = posterInk,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = headline.second.uppercase(),
+                    color = posterInk,
+                    fontSize = 60.sp,
                     fontWeight = FontWeight.Black,
+                    maxLines = 1,
                 )
                 Spacer(Modifier.height(24.dp))
                 Text(
@@ -721,21 +861,21 @@ private fun AlarmScreen(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         listOf(med.strength, med.amount).filter { it.isNotBlank() }.joinToString(" · "),
-                        color = posterInk.copy(alpha = 0.8f),
+                        color = posterMute,
                         fontSize = 14.sp,
                     )
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(
                     time,
-                    color = posterInk,
-                    fontSize = 44.sp,
-                    fontWeight = FontWeight.Black,
+                    color = posterMute,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     dueLabel,
-                    color = posterInk.copy(alpha = 0.8f),
+                    color = posterMute,
                     fontSize = 14.sp,
                 )
                 // ux37 issue 2 (a) (vs play-02): the poster's next action. Pillo puts
@@ -746,7 +886,9 @@ private fun AlarmScreen(
                 Surface(
                     onClick = onViewMedications,
                     shape = CircleShape,
-                    color = Color.White.copy(alpha = 0.16f),
+                    // ux40 issue 5 (3): the pill fill is the poster's own wash token now,
+                    // not a literal alpha written into a fourth call site.
+                    color = posterWash,
                     contentColor = posterInk,
                 ) {
                     Row(
@@ -772,7 +914,7 @@ private fun AlarmScreen(
                         Icon(
                             Icons.Default.ChevronRight,
                             contentDescription = null,
-                            tint = posterInk.copy(alpha = 0.8f),
+                            tint = posterMute,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -801,61 +943,56 @@ private fun AlarmScreen(
                 contentColor = dockInk,
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    // ux38 issue 2 (e) (vs play-02): play-02 resolves the moment as ONE
-                    // card with TWO controls — X (skip) and clock (reschedule) — with
-                    // the affirmative action being the loudest thing on the poster, not
-                    // a third button. 'Taken' keeps the weight as the primary action;
-                    // the two exits become icon+label controls, so the dock reads as
-                    // one decision rather than three buttons plus a caption plus a chip
-                    // strip.
+                    // ux38 issue 2 (e) + ux40 issue 5 (1) (vs play-02): play-02's dock is
+                    // ONE wide filled action and exactly TWO circular icon controls with
+                    // their labels UNDER them — not three labelled buttons in a row. The
+                    // three LOGIC paths are exactly what ux39 shipped and stay untouched
+                    // (Taken / plan-later / Skip-all); only the shape changed. The card
+                    // itself stays off-white on purpose: on the gradient the two exits'
+                    // labels would sit on brand blue and the icon fills would lose the
+                    // dark-ink contrast that light theme needs, and the loop's stated
+                    // rule (play-01: honesty) outranks the reference's canvas.
+                    Button(
+                        onClick = onTaken,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = posterBottom,
+                            contentColor = posterInk,
+                        ),
+                    ) { Text("Taken", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                    Spacer(Modifier.height(14.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(
+                            24.dp,
+                            Alignment.CenterHorizontally,
+                        ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Button(
-                            onClick = onTaken,
-                            modifier = Modifier
-                                .weight(2.2f)
-                                .height(56.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = posterBottom,
-                                contentColor = posterInk,
-                            ),
-                        ) { Text("Taken", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-                        // Icon + label, the reference's two controls.
-                        OutlinedButton(
+                        // Two filled circular icon buttons, label beneath, 48dp floor
+                        // (ux40 issue 1 (3): the floor is one number, not one per screen).
+                        ExitCircleButton(
+                            icon = Icons.Default.Schedule,
+                            label = "Later",
                             onClick = { showReschedule = true },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(56.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = dockInk),
-                        ) {
-                            Icon(
-                                Icons.Default.Schedule,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp).padding(end = 4.dp),
-                            )
-                            Text("Later", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        OutlinedButton(
+                            fill = posterDim,
+                            ink = posterOnInk,
+                            description = "Log this for later - pick a time, nothing is logged",
+                        )
+                        ExitCircleButton(
+                            icon = Icons.Default.Close,
+                            label = if (unresolvedCount > 1) "Skip ($unresolvedCount)" else "Skip",
                             onClick = onSkipAll,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(56.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = dockInk),
-                        ) {
-                            Icon(
-                                Icons.Default.Close,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp).padding(end = 4.dp),
-                            )
-                            Text(
-                                if (unresolvedCount > 1) "Skip ($unresolvedCount)" else "Skip",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
+                            fill = posterDim,
+                            ink = posterOnInk,
+                            description = if (unresolvedCount > 1) {
+                                "Skip all $unresolvedCount doses - logs each as skipped"
+                            } else {
+                                "Skip this dose - logs it as skipped"
+                            },
+                        )
                     }
                     Spacer(Modifier.height(6.dp))
                     // ux38 issue 2 (b) (vs play-02): the count used to be the whole
@@ -900,33 +1037,35 @@ private fun AlarmScreen(
                             .horizontalScroll(rememberScrollState())
                             .padding(horizontal = 4.dp),
                     ) {
-                        // ux39 issue 0 (4): the chip ladder IS Settings' vocabulary —
-                        // read it, plus the user's own persisted default. ux38 kept a
-                        // private list (5/10/15/30/60) beside the Settings row that
-                        // owns the same choice, so the poster had two dialects for one
-                        // setting and the default the poster named was a guess.
-                        (listOf(snoozeDefault) + SettingsStore.SNOOZE_OPTIONS)
-                            .distinct()
-                            .sorted()
-                            .forEach { minutes ->
-                            val at = System.currentTimeMillis() + minutes * 60_000L
-                            val selected = rescheduleSlotMillis > 0L &&
-                                kotlin.math.abs(rescheduleSlotMillis - at) <= 30_000L
+                        // ux39 issue 0 (4) + ux40 issue 0 (1)/(3) (vs play-02): the chip
+                        // ladder IS Settings' vocabulary (default + SNOOZE_OPTIONS, kept
+                        // in sync) — but the ladder itself is built by the ACTIVITY once
+                        // per ticker pass, so the label a chip prints, the epoch its tap
+                        // arms, and the lit/unlit test all resolve to ONE decision. The
+                        // composable used to derive `at` from a live clock inside every
+                        // recomposition, so the 30s tick slid the armed value away from
+                        // the promised value, and the ±30s `selected` test had a tolerance
+                        // exactly as wide as the drift — a lit chip could read unlit, and
+                        // its re-tap then silently armed a time the label never said.
+                        planChips.forEach { chip ->
+                            val selected = chip.isSelectedAgainst(rescheduleSlotMillis)
                             Surface(
                                 // ux38 issue 2 (e): the chips and the sheet are ONE
                                 // control now — same callback, same write, one lit
                                 // chip. Re-tapping the lit one clears the plan.
                                 onClick = {
-                                    if (selected) onPlanReminder(0L) else onPlanReminder(at)
+                                    if (selected) onPlanReminder(UxDecision.CLEAR_PLAN_SIGNAL_MILLIS)
+                                    else onPlanReminder(chip.at)
                                 },
                                 shape = CircleShape,
-                                color = if (selected) posterBottom
-                                else Color(0xFFE3E9FB),
-                                contentColor = if (selected) posterInk else dockInk,
-                                modifier = Modifier.heightIn(min = 44.dp),
+                                color = if (selected) posterBottom else posterDim,
+                                contentColor = if (selected) posterInk else posterOnInk,
+                                // ux40 issue 1 (3): the app's ONE touch floor, not the
+                                // last control in it that was still on 44.
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Text(
-                                    "$minutes min",
+                                    chip.label,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
@@ -992,16 +1131,61 @@ private fun AlarmScreen(
                 TimePicker(state = timeState)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
+                        // ux40 issue 0 (1): the sheet resolves its clock time to an
+                        // OFFSET first, then arms now + offset, so what the user picks is
+                        // what gets armed — the same one-decision rule the chips follow.
                         onClick = {
                             showReschedule = false
-                            onPlanReminder(System.currentTimeMillis() +
-                                minutesUntil(timeState.hour, timeState.minute) * 60_000L)
+                            onPlanReminder(
+                                System.currentTimeMillis() +
+                                    minutesUntil(timeState.hour, timeState.minute) * 60_000L,
+                            )
                         },
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text("Ring then") }
                 }
             }
         }
+    }
+}
+
+/**
+ * ux40 issue 5 (1) (vs play-02): the poster's exits — a FILLED circular icon button with
+ * its label UNDER it. play-02 measures as exactly two of these; ours had three labelled
+ * buttons in a row. The affordance is the circle, so the icon carries no description of
+ * its own and the label + the state it resolves live in `contentDescription` (ux40 issue
+ * 1: a control's text result must be readable by a reader, not only by an eye).
+ */
+@Composable
+private fun ExitCircleButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    fill: Color,
+    ink: Color,
+    description: String,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .semantics { contentDescription = "$label - $description" },
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = fill,
+            contentColor = ink,
+        ) {
+            Box(
+                modifier = Modifier.size(48.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+            }
+        }
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ink, maxLines = 1)
     }
 }
 

@@ -134,10 +134,16 @@ private val LightColors = lightColorScheme(
  * canvas. play-02/04 show selection ink reading bright blue over navy, but the
  * bright-end brand blue is ~1.6:1 on the dark navy canvas (and 8.6:1 in light),
  * so "read pilloBrand().blue for selection" would ship invisible Due-chip ink and
- * a faint ring on exactly the dark theme this pass is about. Same two-rung rule as
- * [PilloBrand.yellowOnSurface]: bright for fills/washes, legible for ink/values.
+ * a faint ring on exactly the dark theme this pass is about.
+ *
+ * ux40 issue 3 (1) (vs play-03): the LIGHT rung is deleted, and the honest reason is
+ * arithmetic. `LightBrandBlueInk` WAS `LightBrandBlue` (both 0xFF1C3CA0) — a comment
+ * claiming two rungs that were one value, and the app's stated guarantee ("bright for
+ * fills, legible for ink") was only ever true in dark. play-03's rule is that selection
+ * is ONE treatment, consistent across the list, so light reads `blue` for ink: one
+ * value, and the guarantee is now true instead of documented. Dark keeps its rung,
+ * because there 0x6E93FF really is 1.6:1 on 0x0B1B3F and 0xA9C3FF is what is legible.
  */
-private val LightBrandBlueInk = Color(0xFF1C3CA0)   // == LightBrandBlue
 private val DarkBrandBlueInk = Color(0xFFA9C3FF)
 
 /**
@@ -177,8 +183,22 @@ data class PilloBrand(
     val isDark: Boolean = false,
     /** Yellow for emphasis VALUES on ordinary (non-poster) surfaces. */
     val yellowOnSurface: Color = yellow,
-    /** Legible brand blue for INK: selection, progress, metric values. */
+    /**
+     * Legible brand blue for INK: selection, progress, metric values.
+     *
+     * ux40 issue 3 (1): in LIGHT this resolves to [blue] itself — the two rungs were
+     * one value there; dark's is genuinely distinct for contrast. One rule per scheme,
+     * documented rather than asserted.
+     */
     val blueOnSurface: Color = blue,
+    /**
+     * ux40 issue 3 (3) (vs play-03): SELECTION is one wash, everywhere. play-03 says the
+     * preset ladder's selection is one treatment consistent across the list; ours shipped
+     * two documented alphas for it (nav pill 0.22, selected preset 0.12) plus two more
+     * consumers that had their own opinions. One brand-relative number, four consumers,
+     * asserted in ShapeLadderTest: `brandSelectionWash()`.
+     */
+    val selectionWashAlpha: Float = 1f,
 )
 
 private val LightBrand = PilloBrand(
@@ -188,8 +208,10 @@ private val LightBrand = PilloBrand(
     yellowInk = Color(0xFF4E3D00),
     deepNavy = BrandNavy,
     yellowOnSurface = BrandYellowOnSurfaceLight,
-    blueOnSurface = LightBrandBlueInk,
+    // ux40 issue 3 (1): light has no separate ink rung — it IS `blue` (see above).
+    blueOnSurface = LightBrandBlue,
     isDark = false,
+    selectionWashAlpha = BrandSelectionWashAlpha,
 )
 
 private val DarkBrand = PilloBrand(
@@ -204,7 +226,29 @@ private val DarkBrand = PilloBrand(
     yellowOnSurface = BrandYellowOnSurfaceDark,
     blueOnSurface = DarkBrandBlueInk,
     isDark = true,
+    selectionWashAlpha = BrandSelectionWashAlpha,
 )
+
+/**
+ * ux40 issue 3 (3) (vs play-03): ONE selection-wash alpha, brand-relative. This is the
+ * number; the four consumers (nav pill, MedEdit's selected preset row, Home's DUE wash,
+ * Calendar's selected day) read `brandSelectionWash()` so no single screen gets to keep
+ * an opinion about what selection looks like. It replaced 0.22 (nav) / 0.12 (preset) /
+ * 0.10 (DUE) / 0.55 (calendar) with one value, chosen at the lightest of the four so the
+ * wash never overpowers the ink it sits behind.
+ */
+const val BrandSelectionWashAlpha: Float = 0.16f
+
+/**
+ * The app's one selection wash — brand blue (the legible ink rung, so it reads on a
+ * canvas the brand itself paints) resolved through `isDark`, then this scheme's ONE
+ * selection alpha. Consumers must read THIS and not hand-write an alpha: a light-scheme
+ * app painting a dark-ramp selection is exactly the bug ux36 F2 closed for the poster,
+ * and the wash inherits that guarantee by resolving through the same flag.
+ */
+@Composable
+fun brandSelectionWash(): Color =
+    pilloBrand().blueOnSurface.copy(alpha = pilloBrand().selectionWashAlpha)
 
 /**
  * ux35 F1 (vs play-03/04/06): the app's shape language was the stock M3 default

@@ -60,6 +60,10 @@ enum class StatusVariant(val label: String) {
      * The app's own hue semantics, resolved once: green = taken, blue = you-are-here /
      * adherence, error = overdue or out-of-band, outline = resolved-quietly, tertiary =
      * the reminder kind. Dark keeps the taken hue on `secondary` per ux37.
+     *
+     * ux40 issue 3 (2) (vs play-07): this is STATE ink, and it is the app's only place
+     * that blue is a status word. SectionHeader's `yellowOnSurface` owns the VALUE role,
+     * so one surface never carries gold emphasis and blue emphasis for the same job.
      */
     @Composable
     fun color(): Color {

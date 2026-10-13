@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import com.hefner.pillo.alarm.AlarmNotifier
 import com.hefner.pillo.alarm.AlarmScheduler
 import com.hefner.pillo.domain.DoseAction
+import com.hefner.pillo.domain.UxDecision
 import com.hefner.pillo.domain.DoseLog
 import com.hefner.pillo.domain.Medication
 import com.hefner.pillo.domain.PrnDedup
@@ -296,8 +297,14 @@ class Repository(
      */
     suspend fun rescheduleAllAndFireMissed(now: ZonedDateTime) {
         val nowMillis = now.toInstant().toEpochMilli()
-        val ringWindow = 45 * 60_000L
-        val catchUpWindow = 4 * 60 * 60_000L
+        // ux40 issue 6 (1) (vs play-05): these were literals. The loop's headline promise
+        // (the alarm survives reboot / exact alarms) lands on exactly this seam, and the
+        // suite read 70 tests without ever asserting them. They now resolve through the
+        // SAME constants UxDecision.bootDecision decides with, so the runtime and the
+        // assertions cannot drift apart — behaviour is unchanged, the seam is the one
+        // that changed.
+        val catchUpWindow = UxDecision.CATCH_UP_WINDOW_MILLIS
+        val missedGuard = UxDecision.MISSED_GUARD_MILLIS
         for (entity in dao.getAllMeds()) {
             if (!entity.active) continue
             val med = entity.toDomain()
@@ -306,10 +313,13 @@ class Repository(
             if (prev != null) {
                 val slot = prev.toInstant().toEpochMilli()
                 val overdueFor = nowMillis - slot
-                if (overdueFor in (25 * 60_000L + 1)..catchUpWindow &&
+                if (overdueFor > missedGuard && overdueFor <= catchUpWindow &&
                     dao.findLog(entity.id, slot) == null
                 ) {
-                    if (overdueFor <= ringWindow) {
+                    // The decision itself is the tested function, not arithmetic here.
+                    if (UxDecision.bootDecision(slot, nowMillis, logged = false) ==
+                        UxDecision.BootAction.RING
+                    ) {
                         AlarmNotifier.show(context, entity, slot, snoozed = false, soundUri = settings.snapshot.alarmSoundUri)
                         scheduler.scheduleNext(entity.id, med.schedule, prev)
                         continue

@@ -336,6 +336,26 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val _snack = kotlinx.coroutines.flow.MutableSharedFlow<Snack>(extraBufferCapacity = 8)
     val snack: kotlinx.coroutines.flow.SharedFlow<Snack> = _snack
 
+    /**
+     * ux40 issue 1 (1) (vs play-06/07): Home's Take/Skip/Undo wrote a log and the only
+     * text result lived in the Snackbar — a separate focus path. `onClickLabel` puts the
+     * same claim on the control itself. This is the string set that resolves there: one
+     * owner for the wording, no second vocabulary that can drift from the snackbar.
+     */
+    fun rowResultText(med: Medication, action: DoseAction, written: Boolean, stockAfter: Int?): String {
+        if (!written) return "Already logged"
+        val stock = stockAfter?.let { " - $it left" } ?: ""
+        return when (action) {
+            DoseAction.TAKEN -> "${med.name} taken$stock"
+            DoseAction.SKIPPED -> "Skipped - won't remind again"
+            else -> "${med.name} logged"
+        }
+    }
+
+    /** Same idea for Undo: what a reverted entry costs the user is the sentence. */
+    fun undoResultText(reverted: Boolean): String =
+        if (reverted) "Entry reverted" else "Nothing to undo"
+
     fun take(med: Medication, slotMillis: Long) {
         viewModelScope.launch {
             val (written, stockAfter) = container.repository.logDose(med, slotMillis, DoseAction.TAKEN)
