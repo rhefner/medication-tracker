@@ -66,6 +66,7 @@ import com.hefner.pillo.data.SettingsStore
 import com.hefner.pillo.ui.calendar.CalendarScreen
 import com.hefner.pillo.ui.history.HistoryScreen
 import com.hefner.pillo.ui.home.HomeScreen
+import com.hefner.pillo.ui.home.rememberMotionReduced
 import com.hefner.pillo.ui.medit.MedEditScreen
 import com.hefner.pillo.ui.meds.MedsScreen
 import com.hefner.pillo.ui.settings.SettingsScreen
@@ -120,6 +121,8 @@ class PilloMainActivity : ComponentActivity() {
         val backStack by nav.currentBackStackEntryAsState()
         val route = backStack?.destination?.route ?: "home"
         val showBar = !route.startsWith("edit")
+        // ux35 F4: reduced-motion gate for the retuned route transition.
+        val motionReduced = rememberMotionReduced()
         // ux34 M3: remember the tab-rank jump so the transition knows if the user moved
         // forward (slide in from the right) or backward (slide in from the left).
         val rankNow = tabRank(route)
@@ -198,14 +201,37 @@ class PilloMainActivity : ComponentActivity() {
                 startDestination = "home",
                 modifier = Modifier.padding(padding),
                 // ux34 M3 (replaces the old symmetric 5%-slide near-no-op): a real
-                // direction-aware push — the entering page slides in horizontally
-                // (forward from the right, backward from the left) while it fades.
+                // direction-aware push — the entering page slides in horizontally.
+                // ux35 F4 (vs play-02/07): retuned per review — enter slides it/2..3it/4
+                // (real travel, not a nudge) over it/3 on exit, both fades 240ms so
+                // enter and exit overlap instead of the exit's fade ending early.
+                // Direction logic (tabRank/lastTabForward) is exactly as shipped.
                 enterTransition = {
-                    slideInHorizontally(tween(240)) { if (lastTabForward) it / 8 else -it / 8 } +
-                        fadeIn(tween(240))
+                    if (motionReduced) {
+                        fadeIn(tween(90))
+                    } else {
+                        slideInHorizontally(tween(240)) {
+                            if (lastTabForward) (it * 3) / 4 else -(it / 2)
+                        } + fadeIn(tween(240))
+                    }
                 },
                 exitTransition = {
-                    fadeOut(tween(180)) + slideOutHorizontally(tween(240)) { -it / 10 }
+                    if (motionReduced) {
+                        fadeOut(tween(90))
+                    } else {
+                        fadeOut(tween(240)) + slideOutHorizontally(tween(160)) {
+                            if (lastTabForward) -it / 3 else it / 3
+                        }
+                    }
+                },
+                popExitTransition = {
+                    if (motionReduced) {
+                        fadeOut(tween(90))
+                    } else {
+                        fadeOut(tween(240)) + slideOutHorizontally(tween(160)) {
+                            if (lastTabForward) it / 3 else -it / 3
+                        }
+                    }
                 },
             ) {
                 composable("home") {

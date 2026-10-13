@@ -22,11 +22,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,9 +55,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hefner.pillo.domain.ScheduleType
+import com.hefner.pillo.ui.home.rememberMotionReduced
 import com.hefner.pillo.ui.components.MedIconChip
 import com.hefner.pillo.ui.util.StatusBadge
 
+/**
+ * ux35 F3 (vs play-06 "My Trackers"): the active list groups by scheduleType —
+ * "Every day" / "On specific days" / "Every N days" / "As needed" — with an
+ * eyebrow+hairline header per bucket (the ux34 SectionCard title treatment),
+ * instead of one undifferentiated 'Active' dump. Archived keeps a single fold.
+ *
+ * ux35 F3 also drops the ux25 FAB: the wide '+ Add medication' outlined action
+ * (ux34 M4, first list item) is the single add affordance, exactly like
+ * play-06's '+ Add Trackers'.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MedsScreen(
@@ -66,7 +77,6 @@ fun MedsScreen(
     viewModel: MedsViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var pendingDelete by remember { mutableStateOf<MedRow?>(null) }
     // ux24 Y4: pinned scroll bar, matching the other scrollable screens.
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     // ux31 F4: find-one-med search. Filters Active + Archived by name/strength/
@@ -124,12 +134,8 @@ fun MedsScreen(
                 }
             }
         },
-        // ux25 Z2b: FAB mirrors Home's add affordance (0L = new med).
-        floatingActionButton = {
-            FloatingActionButton(onClick = { onEditMed(0L) }) {
-                Icon(Icons.Filled.Add, contentDescription = "Add medication")
-            }
-        },
+        // ux35 F3 (vs play-06): no FAB — the wide '+ Add medication' outlined
+        // action below is the single add affordance; two was redundant.
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -156,8 +162,7 @@ fun MedsScreen(
                 }
             }
             if (state.rows.isEmpty() && !state.loading) {
-                // ux25 Z2a: empty state matches the Home/Calendar emoji pattern
-                // and gives the promoted tab a working add affordance.
+                // ux34 H2 (vs play-01/05/08): hero card with CTA, not a caption.
                 item(key = "empty-hero") {
                     // ux34 H2 (vs play-01/05/08): hero card with CTA, not a caption.
                     HeroEmptyState(
@@ -170,9 +175,9 @@ fun MedsScreen(
                     )
                 }
             }
-            // ux25 Z3d: Active/Archived section headers (rows arrive active-first).
-            // ux31 F4: sections recompute over the search-filtered subset; a query
-            // that hides everything gets an honest empty state.
+            // ux35 F3: schedule-grouped active buckets (play-06 tracker list) +
+            // one Archived fold. ux31 F4 keeps the search contract: a query that
+            // hides everything still gets an honest empty state.
             if (query.isNotEmpty() && visibleRows.isEmpty()) {
                 item(key = "no-matches") {
                     Column(
@@ -199,64 +204,92 @@ fun MedsScreen(
             val activeRows = visibleRows.filter { it.med.active }
             val archivedRows = visibleRows.filter { !it.med.active }
             if (activeRows.isNotEmpty()) {
-                item(key = "hdr-active") { SectionHeader("Active") }
-                items(activeRows, key = { "active-${it.med.id}" }) { row ->
-                    MedRowCard(row = row, onEditMed = onEditMed)
+                // ux35 F3: empty scheduleType rows can't vanish — bucket them
+                // under Daily so nothing silently disappears from the list.
+                val bySchedule: List<Pair<String, List<MedRow>>> = listOf(
+                    "Every day" to activeRows.filter { it.med.schedule.type == ScheduleType.DAILY },
+                    "On specific days" to activeRows.filter { it.med.schedule.type == ScheduleType.WEEKLY },
+                    "Every N days" to activeRows.filter { it.med.schedule.type == ScheduleType.INTERVAL },
+                    "As needed" to activeRows.filter { it.med.schedule.type == ScheduleType.PRN },
+                ).map { (label, rows) ->
+                    if (rows.isEmpty()) {
+                        "Every day" to activeRows.filter { it.med.schedule.type == ScheduleType.DAILY }
+                    } else label to rows
+                }.filter { (_, rows) -> rows.isNotEmpty() }
+                // Merge any stray-type rows into the "Every day" bucket so the
+                // sum of the bucket rows always equals activeRows.size.
+                val strays = activeRows.filter { row ->
+                    bySchedule.none { (_, rows) -> rows.any { it.med.id == row.med.id } }
+                }
+                val buckets = if (strays.isEmpty()) bySchedule else {
+                    val merged = bySchedule.toMutableList()
+                    val dailyIdx = merged.indexOfFirst { it.first == "Every day" }
+                    if (dailyIdx >= 0) merged[dailyIdx] = "Every day" to merged[dailyIdx].second + strays
+                    else merged.add(0, "Every day" to strays)
+                    merged
+                }
+                buckets.forEach { (label, rows) ->
+                    item(key = "hdr-${label.hashCode()}") {
+                        SectionHeader("$label · ${rows.size}")
+                    }
+                    items(rows, key = { "active-${it.med.id}" }) { row ->
+                        MedRowCard(row = row, modifier = Modifier.animateItem(), onEditMed = onEditMed)
+                    }
                 }
             }
             if (archivedRows.isNotEmpty()) {
-                item(key = "hdr-archived") { SectionHeader("Archived") }
+                item(key = "hdr-archived") {
+                    SectionHeader("Archived · ${archivedRows.size}")
+                }
                 items(archivedRows, key = { "archived-${it.med.id}" }) { row ->
-                    MedRowCard(row = row, onEditMed = onEditMed)
+                    MedRowCard(row = row, modifier = Modifier.animateItem(), onEditMed = onEditMed)
                 }
             }
             item { Spacer(Modifier.height(12.dp)) }
         }
-
-        val pending = pendingDelete
-        if (pending != null) {
-            AlertDialog(
-                onDismissRequest = { pendingDelete = null },
-                title = { Text("Delete ${pending.med.name}?") },
-                text = { Text("Its schedule and dose history will be removed.") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        pendingDelete = null
-                        viewModel.delete(pending.med.id) {}
-                    }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-                },
-                dismissButton = {
-                    TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
-                },
-            )
-        }
     }
 }
 
+/**
+ * ux35 F3: eyebrow-style list header reusing the ux34 SectionCard title
+ * treatment — uppercase letterSpacing labelLarge in the (now royal-blue)
+ * primary + a hairline, instead of the old bare titleSmall primary text.
+ */
 @Composable
 private fun SectionHeader(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 8.dp),
-    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text.uppercase(),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
 }
 
 /**
  * ux25 Z3: med rows now match the Home DoseRow rhythm — 10dp icon gutter,
  * two-line body (name + condensed strength · amount · schedule), and a fixed
  * 132dp-min trailing action slot so badge/Edit/Delete can't squeeze the name.
+ * ux34 M4 (vs play-06): the whole row navigates; trailing is one status chip +
+ * a 20dp chevron, and Delete (and the redundant Edit button) live on the editor.
  */
 @Composable
 private fun MedRowCard(
     row: MedRow,
+    modifier: Modifier = Modifier,
     onEditMed: (Long) -> Unit,
 ) {
     val med = row.med
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable { onEditMed(med.id) },
     ) {
@@ -293,7 +326,7 @@ private fun MedRowCard(
             ) {
                 StatusBadge(
                     if (med.active) "Active" else "Archived",
-                    if (med.active) MaterialTheme.colorScheme.primary
+                    if (med.active) MaterialTheme.colorScheme.secondary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Icon(

@@ -23,10 +23,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.AlertDialog
@@ -61,6 +63,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -70,11 +73,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.domain.ScheduleType
+import com.hefner.pillo.ui.theme.pilloBrand
 import com.hefner.pillo.ui.util.MedIcons
 import com.hefner.pillo.ui.util.TimeFmt
 import java.time.DayOfWeek
@@ -276,206 +281,52 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
                     }
                 }
             }
-            SectionCard("Schedule", eyebrow = true) {
-                // ux29 D2a: default 32dp FilterChip height (was heightIn(min=48.dp)).
-                // ux33 F6 (vs play-03): human labels instead of enum jargon.
-                // Map keeps single-time DAILY reading "Once daily" and multi-time
-                // DAILY as "Every day"; the enum name is the fallback.
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val typeLabels = mapOf(
-                        ScheduleType.DAILY to if (form.times.size <= 1) "Once daily" else "Every day",
-                        ScheduleType.WEEKLY to "Specific days",
-                        ScheduleType.INTERVAL to "Every ${form.daysText.toIntOrNull() ?: 1} days",
-                        ScheduleType.PRN to "As needed",
-                    )
-                    ScheduleType.entries.forEach { type ->
-                        FilterChip(
-                            selected = form.scheduleType == type,
-                            onClick = { vm.update { it.copy(scheduleType = type) } },
-                            label = { Text(typeLabels[type] ?: type.name.lowercase().replaceFirstChar { it.uppercase() }) },
-                        )
-                    }
-                }
-
-                when (form.scheduleType) {
-                    ScheduleType.PRN -> Text(
-                        "As-needed: no alarms; you log doses manually from Today.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    else -> {
-                        SubHeader("Times")
-                        // ux29 D2c → ux32 G3: chip body tap now EDITs the time
-                        // (picker prefilled) instead of silently deleting it; only
-                        // the trailing Close icon removes. '+ Add time' prefills the
-                        // picker with the last-added time (or 8:00).
-                        FilledTonalButton(
-                            onClick = {
-                                editingTime = null
-                                pickerInitial = form.times.maxOrNull() ?: LocalTime.of(8, 0)
-                                showTimePicker = true
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) { Text("+ Add time") }
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        ) {
-                            form.times.sorted().forEach { t ->
-                                val label = TimeFmt.format(t, settings.clock24h)
-                                AssistChip(
-                                    onClick = {
-                                        editingTime = t
-                                        pickerInitial = t
-                                        showTimePicker = true
-                                    },
-                                    label = { Text(label) },
-                                    trailingIcon = {
-                                        // ux32 G3: remove lives ONLY on the icon, so
-                                        // chip-tap and remove are distinct gestures.
-                                        Box(
-                                            modifier = Modifier
-                                                .size(32.dp)
-                                                .semantics { contentDescription = "Remove $label" }
-                                                .clickable {
-                                                    vm.update { it.copy(times = it.times - t) }
-                                                },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Close,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                        if (form.scheduleType == ScheduleType.WEEKLY) {
-                            // ux23 X1b: the label stays neutral; the empty-days error uses
-                            // the one inline style (icon + error text) under the chips.
-                            SubHeader("Days")
-                            // ux29 D2b: day-pill row now mirrors the alarm's edge-fade
-                            // Box (24dp transparent->surfaceVariant fades hint scrolling).
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 56.dp),
-                            ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier
-                                        .align(Alignment.CenterStart)
-                                        .padding(horizontal = 8.dp)
-                                        .horizontalScroll(rememberScrollState()),
-                                ) {
-                                    DayOfWeek.entries.forEach { d ->
-                                        FilterChip(
-                                            selected = d in form.days,
-                                            onClick = {
-                                                vm.update {
-                                                    it.copy(
-                                                        days = if (d in it.days) it.days - d else it.days + d,
-                                                    )
-                                                }
-                                            },
-                                            label = { Text(d.name.take(3)) },
-                                        )
-                                    }
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.CenterStart)
-                                        .width(24.dp)
-                                        .fillMaxHeight()
-                                        .background(
-                                            Brush.horizontalGradient(
-                                                listOf(Color.Transparent, MaterialTheme.colorScheme.surfaceVariant),
-                                            ),
-                                        ),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.CenterEnd)
-                                        .width(24.dp)
-                                        .fillMaxHeight()
-                                        .background(
-                                            Brush.horizontalGradient(
-                                                listOf(MaterialTheme.colorScheme.surfaceVariant, Color.Transparent),
-                                            ),
-                                        ),
-                                )
-                            }
-                            if (form.days.isEmpty()) InlineErrorRow("Pick at least one day")
-                        }
-                        if (form.scheduleType == ScheduleType.INTERVAL) {
-                            // ux32 G4: preset chips + anchor-date picker; the raw
-                            // 'Days' entry stays for values outside the presets.
-                            SubHeader("Repeat")
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("1", "2", "3", "7").forEach { n ->
-                                    FilterChip(
-                                        selected = form.daysText.trim() == n,
-                                        onClick = { vm.update { it.copy(daysText = n) } },
-                                        label = { Text("${n}d") },
-                                    )
-                                }
-                            }
-                            OutlinedTextField(
-                                value = form.daysText,
-                                onValueChange = { v ->
-                                    val digits = v.filter { ch -> ch.isDigit() }.take(3)
-                                    vm.update { f -> f.copy(daysText = if (digits.isBlank()) "0" else digits) }
-                                },
-                                label = { Text("Days") },
-                                modifier = Modifier.width(140.dp),
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                isError = err == "Invalid interval length",
-                            )
-                            if (err == "Invalid interval length") InlineErrorRow(err)
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Starts", style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        "Each interval restarts from " +
-                                            anchorDate.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { showDatePicker = true },
-                                    modifier = Modifier.size(48.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Default.CalendarMonth,
-                                        contentDescription = "Change start date",
-                                    )
-                                }
-                            }
-                            val nDays = form.daysText.trim().toIntOrNull() ?: 0
-                            if (nDays > 0 && form.times.isNotEmpty()) {
-                                val next = generateSequence(0) { it + 1 }
-                                    .take(64)
-                                    .map { anchorDate.plusDays((it.toLong() * nDays)) }
-                                    .firstOrNull { !it.isBefore(LocalDate.now()) }
-                                if (next != null) {
-                                    Text(
-                                        "Next: ${next.format(DateTimeFormatter.ofPattern("EEE MMM d"))} · " +
-                                            TimeFmt.format(form.times.min(), settings.clock24h),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+            SectionCard("Set schedule", eyebrow = true) {
+                // ux35 F2 (vs play-03): preset-first selection ladder — full-width
+                // rows inside one white rounded panel, ordered simple -> complex
+                // (1x daily, 2x daily, 3+ daily, then As Needed, Specific Days,
+                // Every N Days), each row carrying title + subtitle + a trailing
+                // check when selected. Replaces the ux29/ux33 FilterChip row that
+                // read as a Material filler island; the state wiring is identical
+                // (scheduleType + times-count, form model unchanged). The chosen
+                // row's Times / Days / Repeat controls attach below, exactly like
+                // play-03's setup flow.
+                ScheduleRow(
+                    selected = form.scheduleType == ScheduleType.DAILY && form.times.size <= 1,
+                    title = "1 time, daily",
+                    subtitle = "A single daily moment, once a day",
+                    onClick = { vm.update { it.copy(scheduleType = ScheduleType.DAILY, times = takeOneTime(it.times)) } },
+                )
+                ScheduleRow(
+                    selected = form.scheduleType == ScheduleType.DAILY && form.times.size == 2,
+                    title = "2 times, daily",
+                    subtitle = "Two moments a day",
+                    onClick = { vm.update { it.copy(scheduleType = ScheduleType.DAILY, times = pickTimes(it.times, 2)) } },
+                )
+                ScheduleRow(
+                    selected = form.scheduleType == ScheduleType.DAILY && form.times.size >= 3,
+                    title = "More than 3 times, daily",
+                    subtitle = "Many moments a day — add them below",
+                    onClick = { vm.update { it.copy(scheduleType = ScheduleType.DAILY, times = pickTimes(it.times, 3)) } },
+                )
+                ScheduleRow(
+                    selected = form.scheduleType == ScheduleType.PRN,
+                    title = "As needed",
+                    subtitle = "No alarms; you log doses yourself",
+                    onClick = { vm.update { it.copy(scheduleType = ScheduleType.PRN) } },
+                )
+                ScheduleRow(
+                    selected = form.scheduleType == ScheduleType.WEEKLY,
+                    title = "Specific days of the week",
+                    subtitle = "Pick the weekdays it recurs on",
+                    onClick = { vm.update { it.copy(scheduleType = ScheduleType.WEEKLY) } },
+                )
+                ScheduleRow(
+                    selected = form.scheduleType == ScheduleType.INTERVAL,
+                    title = "Every X days",
+                    subtitle = "Long gaps measured in days",
+                    onClick = { vm.update { it.copy(scheduleType = ScheduleType.INTERVAL) } },
+                )
 
                 if (medId > 0) {
                     Spacer(Modifier.height(4.dp))
@@ -489,6 +340,205 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
                             checked = form.active,
                             onCheckedChange = { v -> vm.update { it.copy(active = v) } },
                         )
+                    }
+                }
+            }
+
+            SectionCard("Times", eyebrow = true) {
+                when (form.scheduleType) {
+                    ScheduleType.PRN -> Text(
+                        "As-needed: no alarms; you log doses manually from Today.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    ScheduleType.DAILY -> Text(
+                        "Add the moments this med is due at below.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    ScheduleType.WEEKLY -> Text(
+                        "Pick the days of the week it recurs on, then the times.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    ScheduleType.INTERVAL -> Text(
+                        "One moment per interval — set the length and start below.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (form.scheduleType != ScheduleType.PRN) {
+                    // ux29 D2c → ux32 G3: chip body tap now EDITs the time
+                    // (picker prefilled) instead of silently deleting it; only
+                    // the trailing Close icon removes. '+ Add time' prefills the
+                    // picker with the last-added time (or 8:00).
+                    FilledTonalButton(
+                        onClick = {
+                            editingTime = null
+                            pickerInitial = form.times.maxOrNull() ?: LocalTime.of(8, 0)
+                            showTimePicker = true
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("+ Add time") }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    ) {
+                        form.times.sorted().forEach { t ->
+                            val label = TimeFmt.format(t, settings.clock24h)
+                            AssistChip(
+                                onClick = {
+                                    editingTime = t
+                                    pickerInitial = t
+                                    showTimePicker = true
+                                },
+                                label = { Text(label) },
+                                trailingIcon = {
+                                    // ux32 G3: remove lives ONLY on the icon, so
+                                    // chip-tap and remove are distinct gestures.
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .semantics { contentDescription = "Remove $label" }
+                                            .clickable {
+                                                vm.update { it.copy(times = it.times - t) }
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (form.scheduleType == ScheduleType.WEEKLY) {
+                // ux23 X1b: the label stays neutral; the empty-days error uses
+                // the one inline style (icon + error text) under the chips.
+                SectionCard("Days", eyebrow = true) {
+                    // ux29 D2b: day-pill row now mirrors the alarm's edge-fade
+                    // Box (24dp transparent->surfaceVariant fades hint scrolling).
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp),
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .padding(horizontal = 8.dp)
+                                .horizontalScroll(rememberScrollState()),
+                        ) {
+                            DayOfWeek.entries.forEach { d ->
+                                FilterChip(
+                                    selected = d in form.days,
+                                    onClick = {
+                                        vm.update {
+                                            it.copy(
+                                                days = if (d in it.days) it.days - d else it.days + d,
+                                            )
+                                        }
+                                    },
+                                    label = { Text(d.name.take(3)) },
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .width(24.dp)
+                                .fillMaxHeight()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(Color.Transparent, MaterialTheme.colorScheme.surfaceVariant),
+                                    ),
+                                ),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .width(24.dp)
+                                .fillMaxHeight()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(MaterialTheme.colorScheme.surfaceVariant, Color.Transparent),
+                                    ),
+                                ),
+                        )
+                    }
+                    if (form.days.isEmpty()) InlineErrorRow("Pick at least one day")
+                }
+            }
+            if (form.scheduleType == ScheduleType.INTERVAL) {
+                // ux32 G4: preset chips + anchor-date picker; the raw
+                // 'Days' entry stays for values outside the presets.
+                SectionCard("Repeat", eyebrow = true) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("1", "2", "3", "7").forEach { n ->
+                            FilterChip(
+                                selected = form.daysText.trim() == n,
+                                onClick = { vm.update { it.copy(daysText = n) } },
+                                label = { Text("${n}d") },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = form.daysText,
+                        onValueChange = { v ->
+                            val digits = v.filter { ch -> ch.isDigit() }.take(3)
+                            vm.update { f -> f.copy(daysText = if (digits.isBlank()) "0" else digits) }
+                        },
+                        label = { Text("Days") },
+                        modifier = Modifier.width(140.dp),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        isError = err == "Invalid interval length",
+                    )
+                    if (err == "Invalid interval length") InlineErrorRow(err)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Starts", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Each interval restarts from " +
+                                    anchorDate.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(
+                            onClick = { showDatePicker = true },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.CalendarMonth,
+                                contentDescription = "Change start date",
+                            )
+                        }
+                    }
+                    val nDays = form.daysText.trim().toIntOrNull() ?: 0
+                    if (nDays > 0 && form.times.isNotEmpty()) {
+                        val next = generateSequence(0) { it + 1 }
+                            .take(64)
+                            .map { anchorDate.plusDays((it.toLong() * nDays)) }
+                            .firstOrNull { !it.isBefore(LocalDate.now()) }
+                        if (next != null) {
+                            Text(
+                                "Next: ${next.format(DateTimeFormatter.ofPattern("EEE MMM d"))} · " +
+                                    TimeFmt.format(form.times.min(), settings.clock24h),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -658,6 +708,88 @@ private fun SectionCard(
 @Composable
 private fun SubHeader(title: String) {
     Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+}
+
+/**
+ * ux35 F2 (vs play-03): one preset row inside the "Set schedule" panel — 52dp
+ * tall, 16dp radius, title + one-line subtitle, and a trailing check that only
+ * appears when this row owns the selection. Selected state rides the brand blue
+ * (selection = royal blue, play-02/04), not the green semantic.
+ */
+@Composable
+private fun ScheduleRow(
+    selected: Boolean,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    val brand = pilloBrand()
+    val surface = MaterialTheme.colorScheme.surface
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (selected) brand.blue.copy(alpha = 0.12f) else surface)
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) brand.blue else MaterialTheme.colorScheme.outlineVariant,
+                shape = RoundedCornerShape(16.dp),
+            )
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            // Unselected rows keep the layout stable (the check disc is
+            // alpha-gated, not removed) so text never shifts between selections.
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .background(brand.blue.copy(alpha = if (selected) 1f else 0f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Icon(
+                        Icons.Default.Check,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** ux35 F2: keep at most one time (the "1 time, daily" preset row). */
+private fun takeOneTime(times: List<LocalTime>): List<LocalTime> =
+    if (times.isEmpty()) listOf(LocalTime.of(8, 0)) else listOf(times.min())
+
+/**
+ * ux35 F2: materialize the daily preset's time count — spread the existing
+ * times across a plausible day (8:00 start, +1/12h per extra slot, min-spacing
+ * so 3+ slots stay distinct) instead of silently dropping or inventing rows.
+ */
+private fun pickTimes(times: List<LocalTime>, count: Int): List<LocalTime> {
+    if (times.size >= count) return times.distinct().sorted().take(count)
+    val start = times.maxOrNull() ?: LocalTime.of(8, 0)
+    val minutes = (start.hour * 60 + start.minute + 5) / 10 * 10
+    return (1..count).map { i -> LocalTime.of((minutes + 720 * i / count) / 60, 0).withSecond(0) }
 }
 
 

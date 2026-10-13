@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hefner.pillo.ui.theme.pilloBrand
 
 /**
  * ux34 H2 (vs play-01/05/08): empty states now read like the reference hero
@@ -53,17 +54,18 @@ fun HeroEmptyState(
     onCta: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val dark = isSystemInDarkTheme()
-    // ux33 poster ramp in light mode; the dark ramp pulls one step down so the
-    // white headline keeps >=AA contrast on a dark background.
-    val wash = if (dark) {
-        Brush.linearGradient(listOf(Color(0xFF0B1B3F), Color(0xFF16337E)))
+    // ux35 F0: poster ramp comes from the shared brand tokens (ui/theme) — no
+    // more per-file 0xFF literals. Light ramps navy -> royal blue; the dark ramp
+    // pulls one step down so the white headline keeps >=AA contrast.
+    val brand = pilloBrand()
+    val wash = if (isSystemInDarkTheme()) {
+        Brush.linearGradient(listOf(brand.deepNavy, brand.navy))
     } else {
-        Brush.linearGradient(listOf(Color(0xFF16337E), Color(0xFF2E5BE6)))
+        Brush.linearGradient(listOf(brand.navy, brand.blue))
     }
     val headlineInk = Color.White
-    val emphasisInk = if (dark) Color(0xFFFFE082) else Color(0xFFFFE45C)
-    val subInk = if (dark) Color(0xFFC6CEDE) else Color.White.copy(alpha = 0.92f)
+    val emphasisInk = brand.yellow
+    val subInk = if (isSystemInDarkTheme()) Color(0xFFC6CEDE) else Color.White.copy(alpha = 0.92f)
     val chipFill = Color.White.copy(alpha = 0.18f)
 
     // TalkBack reads the whole hero as one line, CTA included.

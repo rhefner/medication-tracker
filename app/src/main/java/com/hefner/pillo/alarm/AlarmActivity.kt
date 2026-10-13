@@ -73,6 +73,7 @@ import com.hefner.pillo.domain.DoseAction
 import com.hefner.pillo.domain.Medication
 import com.hefner.pillo.ui.util.MedIcons
 import com.hefner.pillo.ui.theme.PilloTheme
+import com.hefner.pillo.ui.theme.pilloBrand
 import com.hefner.pillo.ui.util.TimeFmt
 import kotlinx.coroutines.launch
 
@@ -303,11 +304,12 @@ private fun AlarmScreen(
     // DELIBERATELY constant (audited decorative): the alarm must read as a poster
     // in both themes — dark-blue gradient + white text keeps contrast in light
     // theme, and the off-white dock carries dark ink, so nothing scheme-dependent
-    // rides on them.
-    val posterTop = Color(0xFF16337E)
-    val posterBottom = Color(0xFF2E5BE6)
+    // rides on them. ux35 F0: the ramp now comes from the shared brand tokens.
+    val brand = pilloBrand()
+    val posterTop = brand.navy
+    val posterBottom = brand.blue
     val posterInk = Color(0xFFFFFFFF)
-    val posterAccent = Color(0xFFFFE082)
+    val posterAccent = brand.yellow
     val dockBase = Color(0xFFF7F3EA)
     val dockInk = Color(0xFF14213D)
     val headline = if (overdueMin >= 1) "YOUR DOSE IS " to "WAITING" else "TIME TO TAKE YOUR " to "MEDS"

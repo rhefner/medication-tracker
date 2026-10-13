@@ -2,14 +2,45 @@ package com.hefner.pillo.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+
+/**
+ * ux35 F0 (vs play-01/02/04): the poster ramp that ux33/ux34 only ever rendered
+ * in the alarm and the hero empty states — deep royal navy 0xFF16337E ramping to
+ * bright royal blue 0xFF2E5BE6 with a yellow emphasis accent — is promoted here
+ * into first-class tokens so every everyday surface (primary actions, selection,
+ * progress, calendar heat) carries the same navy/yellow/blue voice. Green stays
+ * the semantic "taken" hue (primary/success); the ramp rides above it via
+ * [PilloBrand].
+ */
+val BrandNavy = Color(0xFF16337E)
+val BrandBlue = Color(0xFF2E5BE6)
+
+/** Yellow emphasis accent, light theme (matches the HeroEmptyState emphasis ink). */
+val BrandYellowLight = Color(0xFFFFE45C)
+
+/** Yellow emphasis accent, dark theme (matches the HeroEmptyState emphasis ink). */
+val BrandYellowDark = Color(0xFFFFE082)
+
+// ux35 F0: the light scheme's own royal-blue values. The dark scheme keeps its
+// green Material You voice per the spec ("keep green Material You only where
+// Pillo is green"); these literals are the source of truth, not the scheme.
+private val LightBrandBlue = Color(0xFF1C3CA0)
+private val LightBrandBlueContainer = Color(0xFFDCE4FF)
+private val LightBrandBlueOnContainer = Color(0xFF08165C)
+private val LightBrandNavy = BrandNavy
 
 val primaryDark = Color(0xFF7FDB6F)
 val errorContainerDark = Color(0xFF93000A)
@@ -37,10 +68,16 @@ private val DarkColors = darkColorScheme(
 )
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF1F6D33),
+    // ux35 F0 (vs play-02/04): everyday primary actions / selection / progress /
+    // links wear the poster's royal blue instead of the green Material default.
+    // Green (the "taken" semantic) moves to secondary/secondaryContainer.
+    primary = LightBrandBlue,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFB7F0B4),
-    onPrimaryContainer = Color(0xFF00210A),
+    primaryContainer = LightBrandBlueContainer,
+    onPrimaryContainer = LightBrandBlueOnContainer,
+    secondary = Color(0xFF1F6D33),
+    secondaryContainer = Color(0xFFB7F0B4),
+    onSecondaryContainer = Color(0xFF00210A),
     errorContainer = Color(0xFFF9DEDC),
     onErrorContainer = Color(0xFF410E0B),
     background = Color(0xFFFBFDF8),
@@ -53,12 +90,72 @@ private val LightColors = lightColorScheme(
 )
 
 /**
+ * Brand ramp tokens resolved per color scheme. The alarm (audited-decorative) and
+ * the hero gradient read their blues/yellows from here so the poster ramp has
+ * exactly one source (ux35 F0: replace the 0xFF hardcodes with shared tokens).
+ */
+data class PilloBrand(
+    /** Deep end of the poster ramp — the navy canvas. */
+    val navy: Color,
+    /** Bright end of the poster ramp — selection / adherence / actions. */
+    val blue: Color,
+    /** Yellow emphasis accent. */
+    val yellow: Color,
+    /** Dark ink worn ON the yellow accent. */
+    val yellowInk: Color,
+    /** Dark end of the dark-theme hero wash (deep navy -> [navy]). */
+    val deepNavy: Color,
+)
+
+private val LightBrand = PilloBrand(
+    navy = LightBrandNavy,
+    blue = LightBrandBlue,
+    yellow = BrandYellowLight,
+    yellowInk = Color(0xFF4E3D00),
+    deepNavy = BrandNavy,
+)
+
+private val DarkBrand = PilloBrand(
+    // Dark mode keeps the Material You green scheme (the scheme itself isn't
+    // re-skinned); the brand ramp only supplies the poster surfaces.
+    navy = BrandNavy,
+    blue = Color(0xFF6E93FF),
+    yellow = BrandYellowDark,
+    yellowInk = Color(0xFF3B3000),
+    deepNavy = Color(0xFF0B1B3F),
+)
+
+/**
+ * ux35 F1 (vs play-03/04/06): the app's shape language was the stock M3 default
+ * — 29 non-hero `Card(` call sites all rendered 12dp corners, 4-8x tighter than
+ * Pillo's panels. Declaring Shapes HERE lifts every implicit card at once;
+ * explicit radii (nav bar 24dp, hero 28dp) keep their own values.
+ */
+private val PilloShapes = Shapes(
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp),
+)
+
+/** CompositionLocal resolving the active brand ramp (provided by [PilloTheme]). */
+val LocalPilloBrand = staticCompositionLocalOf { DarkBrand }
+
+/** Convenience accessor — the poster ramp of the current theme. */
+@Composable
+fun pilloBrand(): PilloBrand = LocalPilloBrand.current
+
+/**
  * Theme with explicit mode: "system" follows the OS, "dark"/"light" force.
  *
  * ux22 W1: when [dynamicColor] is on (and the device is Android 12+), the wallpaper-based
  * Material You scheme replaces the hardcoded green palette; the brand scheme stays the
  * fallback for every other case, so the toggle defaults to off and can never strand a
  * pre-S device without a scheme.
+ *
+ * ux35 F0/F1: the brand ramp is provided via [LocalPilloBrand] and the shape scale
+ * via [PilloShapes]; both ride on top of whichever color scheme wins above.
  */
 @Composable
 fun PilloTheme(
@@ -79,5 +176,7 @@ fun PilloTheme(
         dark -> DarkColors
         else -> LightColors
     }
-    MaterialTheme(colorScheme = colorScheme, content = content)
+    CompositionLocalProvider(LocalPilloBrand provides if (dark) DarkBrand else LightBrand) {
+        MaterialTheme(colorScheme = colorScheme, shapes = PilloShapes, content = content)
+    }
 }

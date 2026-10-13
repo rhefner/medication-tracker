@@ -211,7 +211,7 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                 // ux27 B3: mirror Home's DoseRow — stripe + weight(1f) text column
                 // (name/sub-line maxLines=1 + Ellipsis) + a fixed 132dp-min action
                 // slot so Undo+badge can never squeeze the name on ~360dp screens.
-                Card(modifier = Modifier.fillMaxWidth()) {
+                Card(modifier = Modifier.fillMaxWidth().animateItem()) {
                     Row(
                         modifier = Modifier
                             .height(IntrinsicSize.Max)

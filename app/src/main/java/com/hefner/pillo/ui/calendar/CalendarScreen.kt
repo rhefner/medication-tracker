@@ -1,5 +1,8 @@
 package com.hefner.pillo.ui.calendar
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,7 +41,9 @@ import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -289,14 +294,22 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                 }
                 if (state.selectedSlots.isEmpty()) {
                     // ux34 H2 (vs play-01/05/08): hero empty state instead of a
-                    // 40sp emoji + caption apology.
-                    item {
-                        HeroEmptyState(
-                            emoji = "🗓️",
-                            headline = "Nothing scheduled",
-                            sub = "Pick a day to see its doses",
-                            emphasisWord = "Nothing",
-                        )
+                    // 40sp emoji + caption apology. ux35 F4: arrives with the
+                    // celebration card's scaleIn entrance (280ms).
+                    item(key = "cal-empty") {
+                        var heroVisible by remember { mutableStateOf(false) }
+                        LaunchedEffect(Unit) { heroVisible = true }
+                        AnimatedVisibility(
+                            visible = heroVisible,
+                            enter = scaleIn(initialScale = 0.94f, animationSpec = tween(280)),
+                        ) {
+                            HeroEmptyState(
+                                emoji = "🗓️",
+                                headline = "Nothing scheduled",
+                                sub = "Pick a day to see its doses",
+                                emphasisWord = "Nothing",
+                            )
+                        }
                     }
                 }
                 items(state.selectedSlots, key = { it.slotMillis.toString() + "-" + it.med.id }) { slot ->

@@ -18,9 +18,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.hefner.pillo.ui.theme.pilloBrand
 
 /**
  * ux26 A1: shared adherence/streak stat card, used on Home (summary card) and on
@@ -52,6 +54,8 @@ fun StatCard(
         label = "statCardStreak",
     )
     val tinted = streak >= 7
+    // ux35 F0: brand ramp for the streak's yellow emphasis moment.
+    val brand = pilloBrand()
     Card(
         modifier = modifier,
         colors = CardDefaults.cardColors(
@@ -83,12 +87,16 @@ fun StatCard(
                 horizontalAlignment = Alignment.End,
             ) {
                 Text("Current streak", style = MaterialTheme.typography.labelMedium)
+                // ux35 F0 (vs play-04): the streak number is this card's yellow
+                // emphasis moment — brand yellow on navy ink at a 7+ day streak,
+                // instead of another flat primaryContainer green.
                 Text(
                     "🔥 $shownStreak days",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    color = if (tinted) brand.yellow else Color.Unspecified,
                 )
             }
         }

@@ -1,6 +1,8 @@
 package com.hefner.pillo.ui.home
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -9,6 +11,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -67,7 +73,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,6 +88,35 @@ import com.hefner.pillo.ui.components.MedIconChip
 import com.hefner.pillo.ui.components.StatCard
 import com.hefner.pillo.ui.util.StatusBadge
 import com.hefner.pillo.ui.util.TimeFmt
+
+/**
+ * ux35 F4: prefers-reduced-motion gate — the animations this iteration adds read
+ * it and collapse to near-zero durations when the OS says so (the A11yManager flag
+ * is what "reduce motion" actually sets; LocalInspectionMode keeps previews snappy).
+ */
+@Composable
+fun rememberMotionReduced(): Boolean {
+    val context = LocalContext.current
+    // The OS "reduce motion" flag: AccessibilityManager#isReduceMotionEnabled
+    // (API 33+, wrapped because minSdk is lower) or any Global transition scale
+    // pinned to 0.
+    val reduceFlag = try {
+        val am = context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE)
+            as? android.view.accessibility.AccessibilityManager
+        am != null && (am.javaClass.getMethod("isReduceMotionEnabled")
+            .invoke(am) as Boolean)
+    } catch (e: Throwable) {
+        false
+    }
+    val zeroScale = try {
+        android.provider.Settings.Global.getFloat(
+            context.contentResolver, android.provider.Settings.Global.TRANSITION_ANIMATION_SCALE, 1f,
+        ) <= 0f
+    } catch (e: Exception) {
+        false
+    }
+    return reduceFlag || zeroScale || LocalInspectionMode.current
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -95,6 +133,8 @@ fun HomeScreen(
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // ux35 F4: reduced-motion gate for the AnimatedContent / animateItem work.
+    val motionReduced = rememberMotionReduced()
     // ux21 V4: app bar hides on scroll down, reappears on scroll up.
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
 
@@ -417,7 +457,7 @@ fun HomeScreen(
                     // ux23 X3a/b: PRN cards match the dose-row rhythm — leading tinted
                     // icon, 'PRN' badge, 10dp vertical padding.
                     Card(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().animateItem(),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -451,9 +491,15 @@ fun HomeScreen(
             }
             state.groups.forEach { group ->
                 // ux33 F5: header is a count-badge chip now, not bare text.
-                item(key = "hdr-${group.label}") { SectionHeader("${group.label} ${group.items.size}") }
+                // ux35 F4: day groups and dose rows get animateItem() so adding/
+                // resolving a slot reflows with a 280ms move instead of blinking.
+                item(key = "hdr-${group.label}") {
+                    SectionHeader("${group.label} ${group.items.size}")
+                }
                 items(group.items, key = { it.slotMillis.toString() + "-" + it.med.id }) { dose ->
                     DoseRow(
+                        modifier = Modifier.animateItem(),
+                        motionReduced = motionReduced,
                         dose = dose,
                         clock24h = state.clock24h,
                         onTake = { viewModel.take(dose.med, dose.slotMillis) },
@@ -464,7 +510,9 @@ fun HomeScreen(
                 }
             }
             if (state.groups.isEmpty() && !state.loading) {
-                item {
+                // ux35 F4: hero/welcome appear with the same scaleIn entrance the
+                // celebration card uses (280ms), not a bare pop-in.
+                item(key = "home-empty") {
                     if (state.prnMeds.isEmpty() && !state.welcomeDismissed) {
                         // ux25 Z1: welcome card gets personality — primaryContainer wash,
                         // leading pill icon, Step 1-of-2 eyebrow, and the celebration
@@ -530,15 +578,24 @@ fun HomeScreen(
                     } else {
                         // ux34 H2 (vs play-01/05/08): hero empty state — the "All caught
                         // up" apology is now a royal-blue poster with an emphasis word.
-                        HeroEmptyState(
-                            emoji = "🎉",
-                            headline = if (state.prnMeds.isEmpty()) "All caught up"
-                                else "All caught up for now",
-                            sub = if (state.prnMeds.isEmpty())
-                                "Add a medication and we'll remind you on time"
-                                else "As-needed meds are listed above",
-                            emphasisWord = "caught",
-                        )
+                        // ux35 F4: it arrives with the celebration card's scaleIn
+                        // entrance (280ms) instead of popping.
+                        var heroVisible by remember { mutableStateOf(false) }
+                        LaunchedEffect(Unit) { heroVisible = true }
+                        AnimatedVisibility(
+                            visible = heroVisible,
+                            enter = scaleIn(initialScale = 0.94f, animationSpec = if (motionReduced) tween(0) else tween(280)),
+                        ) {
+                            HeroEmptyState(
+                                emoji = "🎉",
+                                headline = if (state.prnMeds.isEmpty()) "All caught up"
+                                    else "All caught up for now",
+                                sub = if (state.prnMeds.isEmpty())
+                                    "Add a medication and we'll remind you on time"
+                                    else "As-needed meds are listed above",
+                                emphasisWord = "caught",
+                            )
+                        }
                     }
                 }
             }
@@ -559,6 +616,8 @@ private fun SectionHeader(text: String) {
 
 @Composable
 private fun DoseRow(
+    modifier: Modifier = Modifier,
+    motionReduced: Boolean = false,
     dose: DoseItem,
     clock24h: Boolean,
     onTake: () -> Unit,
@@ -578,7 +637,7 @@ private fun DoseRow(
     }
     val stockLeft = if (dose.med.stockTrackingEnabled && dose.med.stockCount >= 0) dose.med.stockCount else null
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = rowTint,
             contentColor = MaterialTheme.colorScheme.onSurface,
@@ -623,23 +682,50 @@ private fun DoseRow(
             ) {
                 // Pizzazz (ux20 T1): actions crossfade into the status chip instead
                 // of swapping, so completing a dose visibly *resolves*.
-                // ux21 V2: the pair now overlaps in ONE 132dp slot (DoseActionsBlock)
-                // so the trailing swap can't squeeze the name column sideways.
+                // ux35 F4: the whole action block is now one AnimatedContent keyed
+                // on DoseUiStatus — Take resolves INTO Taken (slide+fade), so the
+                // swap never teleports. Kept 132dp in-place (ux21 V2) so the name
+                // column still can't squeeze.
                 val haptic = LocalHapticFeedback.current
-                val pending = dose.status == DoseUiStatus.DUE || dose.status == DoseUiStatus.MISSED
-                DoseActionsBlock(
-                    pending = pending,
-                    status = dose.status,
-                    onTake = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onTake()
+                AnimatedContent(
+                    targetState = dose.status,
+                    transitionSpec = {
+                        // AnimateContentScope: slide+fade pair, 260ms (collapsed to
+                        // 0ms under reduced motion), in-place size morph.
+                        val fadeSpec: androidx.compose.animation.core.FiniteAnimationSpec<Float> =
+                            if (motionReduced) androidx.compose.animation.core.tween(0)
+                            else androidx.compose.animation.core.tween(260)
+                        val slideSpec: androidx.compose.animation.core.FiniteAnimationSpec<androidx.compose.ui.unit.IntOffset> =
+                            if (motionReduced) androidx.compose.animation.core.tween(0)
+                            else androidx.compose.animation.core.tween(260)
+                        val enter = fadeIn(fadeSpec) +
+                            slideInVertically(
+                                animationSpec = slideSpec,
+                                initialOffsetY = { fullHeight -> fullHeight / 3 },
+                            )
+                        val exit = fadeOut(fadeSpec) +
+                            slideOutVertically(
+                                animationSpec = slideSpec,
+                                targetOffsetY = { fullHeight -> -fullHeight / 4 },
+                            )
+                        (enter togetherWith exit).using(SizeTransform(clip = false))
                     },
-                    onSkip = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onSkip()
-                    },
-                    onUndo = onUndo,
-                )
+                    label = "doseActions",
+                    contentAlignment = Alignment.CenterEnd,
+                ) { status ->
+                    DoseActionsBlock(
+                        status = status,
+                        onTake = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onTake()
+                        },
+                        onSkip = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onSkip()
+                        },
+                        onUndo = onUndo,
+                    )
+                }
                 if (stockLeft != null && stockLeft <= dose.med.refillThreshold) {
                     StatusBadge("$stockLeft left", MaterialTheme.colorScheme.error)
                 }
@@ -656,28 +742,28 @@ private fun DoseRow(
  * fixed-minWidth slot instead of sitting side-by-side, so the swap happens in place.
  * Kept as a standalone composable (no RowScope receiver) so the plain
  * AnimatedVisibility overloads resolve — RowScope's same-named members shadow them.
+ *
+ * ux35 F4: the outer AnimatedContent (in DoseRow) owns the enter/exit now; the two
+ * layers inside no longer crossfade themselves — each status renders its own layer
+ * directly. MISSED renders in the pending style so 'Take now' stays reachable.
  */
 @Composable
 private fun DoseActionsBlock(
-    pending: Boolean,
     status: DoseUiStatus,
     onTake: () -> Unit,
     onSkip: () -> Unit,
     onUndo: () -> Unit,
 ) {
-    // ux32 G2: MISSED gets its own look — badge + 'Take now' in the pending
-    // layer; the slot widens to 150dp only there so the pair never squeezes.
+    // ux32 G2: MISSED keeps its own look — badge + 'Take now' in the pending
+    // style; the slot widens to 150dp only there so the pair never squeezes.
     Box(
         modifier = Modifier.widthIn(
             min = if (status == DoseUiStatus.MISSED) 150.dp else 132.dp,
         ),
         contentAlignment = Alignment.CenterEnd,
     ) {
-        AnimatedVisibility(
-            visible = pending,
-            enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.9f, animationSpec = tween(200)),
-            exit = fadeOut(tween(200)) + scaleOut(targetScale = 0.9f, animationSpec = tween(200)),
-        ) {
+        val pending = status == DoseUiStatus.DUE || status == DoseUiStatus.MISSED
+        if (pending) {
             Column(horizontalAlignment = Alignment.End) {
                 if (status == DoseUiStatus.MISSED) {
                     // Non-interactive glance cue: a MISSED slot must read as
@@ -700,21 +786,15 @@ private fun DoseActionsBlock(
                     ) { Text("Skip") }
                 }
             }
-        }
-        AnimatedVisibility(
-            visible = !pending,
-            enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.9f, animationSpec = tween(200)),
-            exit = fadeOut(tween(200)) + scaleOut(targetScale = 0.9f, animationSpec = tween(200)),
-        ) {
+        } else {
+            // ux32 G2: the resolved layer is reached by ONE guard — Undo's own
+            // status list. (StatusChip/'Missed' badge lived only in the
+            // never-reachable MISSED branch, so it moved into the pending layer.)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                // ux32 G2: the resolved layer is now reached by ONE guard —
-                // Undo's own status list. (StatusChip/'Missed' badge lived only in
-                // the never-reachable !pending MISSED branch, so it moved into the
-                // pending layer above; MISSED never renders this layer.)
                 if (status in listOf(DoseUiStatus.TAKEN, DoseUiStatus.LATE, DoseUiStatus.SKIPPED)) {
                     TextButton(
                         onClick = onUndo,
