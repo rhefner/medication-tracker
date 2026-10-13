@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.data.SettingsStore
+import com.hefner.pillo.ui.components.SectionHeader
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -386,14 +387,9 @@ private fun BackupRow(
     }
 }
 
-/** ux23 X2a: section header above each settings card group. */
-@Composable
-private fun SectionHeader(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 4.dp),
-    )
-}
+/**
+ * ux36 issue 3 (vs play-04/07): deleted the third dialect (ux23 X2a's bare
+ * labelMedium SemiBold). Settings groups now wear the app's one section grammar —
+ * uppercase eyebrow + hairline — via ui/components/SectionHeader, so an Appearance
+ * group and a Meds bucket and an editor card are the same glyph.
+ */

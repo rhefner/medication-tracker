@@ -1,7 +1,6 @@
 package com.hefner.pillo.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -55,17 +53,21 @@ fun HeroEmptyState(
     modifier: Modifier = Modifier,
 ) {
     // ux35 F0: poster ramp comes from the shared brand tokens (ui/theme) — no
-    // more per-file 0xFF literals. Light ramps navy -> royal blue; the dark ramp
-    // pulls one step down so the white headline keeps >=AA contrast.
+    // more per-file 0xFF literals.
+    // ux36 issue 2 (vs play-02/05/08): the branch source is the BRAND, not the OS.
+    // brand.isDark is resolved by PilloTheme from the user's themeMode, so a forced
+    // "Light" on a dark-OS device (SettingsScreen.kt:165) can never draw the dark
+    // wash over light surfaces — or the reverse. This is what makes the dark ramp's
+    // >=AA contrast claim hold on both branches.
     val brand = pilloBrand()
-    val wash = if (isSystemInDarkTheme()) {
+    val wash = if (brand.isDark) {
         Brush.linearGradient(listOf(brand.deepNavy, brand.navy))
     } else {
         Brush.linearGradient(listOf(brand.navy, brand.blue))
     }
     val headlineInk = Color.White
     val emphasisInk = brand.yellow
-    val subInk = if (isSystemInDarkTheme()) Color(0xFFC6CEDE) else Color.White.copy(alpha = 0.92f)
+    val subInk = if (brand.isDark) Color(0xFFC6CEDE) else Color.White.copy(alpha = 0.92f)
     val chipFill = Color.White.copy(alpha = 0.18f)
 
     // TalkBack reads the whole hero as one line, CTA included.
@@ -90,7 +92,9 @@ fun HeroEmptyState(
 
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
+        // ux36 issue 6 (vs play-03/05): poster radius consumed from the ladder —
+        // shapes.extraLarge (28dp) — so a Shapes edit moves hero and cards together.
+        shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = Color.Unspecified),
     ) {
         Column(

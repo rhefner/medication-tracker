@@ -1,5 +1,10 @@
 package com.hefner.pillo.ui.history
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -39,13 +44,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hefner.pillo.ui.components.HeroEmptyState
+import com.hefner.pillo.ui.components.SectionEyebrow
+import com.hefner.pillo.ui.components.SectionHeader
 import com.hefner.pillo.ui.components.StatCard
 import com.hefner.pillo.ui.util.StatusBadge
 
@@ -112,7 +119,7 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
             // Med filter chips (All + every med present in history)
             if (state.medOptions.isNotEmpty()) {
                 item {
-                    Text("Filter by medication", style = MaterialTheme.typography.labelMedium)
+                    SectionEyebrow("Filter by medication")
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -137,7 +144,7 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                 }
                 // Status filter chips
                 item {
-                    Text("Filter by status", style = MaterialTheme.typography.labelMedium)
+                    SectionEyebrow("Filter by status")
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -168,37 +175,57 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                 }
             }
             if (state.rows.isEmpty() && !state.loading) {
-                // Pizzazz (ux20 T6): friendly empty state (filters may also hide all rows).
-                item {
-                    Column(
-                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                // ux36 issue 5 (vs play-01/05/08): History was the last tab whose
+                // empty state apologised — 40sp emoji + a caption — while Home,
+                // Calendar and Meds all got the ux34 H2 poster. Same treatment now,
+                // and the CTA goes back to the filter state the old caption merely
+                // *mentioned* ("check your filters"): if any filter is on, clear it.
+                // ux35 F4's scaleIn entrance (280ms) keeps the cadence identical to
+                // Home's hero so the four heroes arrive the same way.
+                item(key = "history-empty-hero") {
+                    var heroVisible by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit) { heroVisible = true }
+                    val filtersOn = state.filterMedId != null || state.filterStatus != null
+                    AnimatedVisibility(
+                        visible = heroVisible,
+                        enter = scaleIn(initialScale = 0.94f, animationSpec = tween(280)),
                     ) {
-                        Text("📜", fontSize = 40.sp)
-                        Text(
-                            "Nothing here yet",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            "Logged doses will appear here (check your filters)",
-                            style = MaterialTheme.typography.bodyMedium,
+                        HeroEmptyState(
+                            emoji = "📜",
+                            headline = "Nothing logged yet",
+                            sub = if (filtersOn)
+                                "No doses match the filters you have set"
+                            else
+                                "Doses you take land here, day by day",
+                            emphasisWord = "logged",
+                            ctaLabel = if (filtersOn) "Clear filters" else null,
+                            onCta = if (filtersOn) {
+                                {
+                                    viewModel.setMedFilter(null)
+                                    viewModel.setStatusFilter(null)
+                                }
+                            } else null,
                         )
                     }
                 }
             }
-            itemsIndexed(state.rows, key = { _, row -> row.log.id }) { index, row ->
-                // ux33 F7: History was a flat wall — each day gets a group header
-                // (SectionHeader style, non-sticky) counting that day's doses.
-                val dayStarts = index == 0 || state.rows[index - 1].dayLabel != row.dayLabel
-                if (dayStarts) {
-                    Text(
-                        "${row.dayLabel} - ${state.rows.count { it.dayLabel == row.dayLabel }} doses",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = if (index == 0) 0.dp else 8.dp),
+            // ux33 F7: History was a flat wall — each day gets a group header
+            // counting that day's doses. ux36 issue 3 hoists those headers OUT of
+            // the row loop and onto the shared SectionHeader, so a History day
+            // group is one glyph with the Meds buckets and Home's day buckets
+            // (the old inline Text was the bare titleSmall dialect with no
+            // hairline; grep showed History had zero HorizontalDivider imports).
+            state.rows.map { it.dayLabel }.distinct().forEach { dayLabel ->
+                val dayCount = state.rows.count { it.dayLabel == dayLabel }
+                item(key = "hdr-day-$dayLabel") {
+                    SectionHeader(
+                        text = dayLabel,
+                        value = "$dayCount doses",
+                        emphasisValue = dayLabel == todayLabel,
                     )
                 }
+            }
+            itemsIndexed(state.rows, key = { _, row -> row.log.id }) { index, row ->
                 // ux21 V3b/c: distinct status hues (Snoozed=tertiary, Skipped=outline,
                 // Expired=error) + a 4dp leading stripe in the status colour, so rows
                 // read as triage cards instead of flat white cards.

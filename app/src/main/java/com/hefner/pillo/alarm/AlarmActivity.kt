@@ -406,7 +406,10 @@ private fun AlarmScreen(
                     .imePadding()
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
-                shape = RoundedCornerShape(24.dp),
+                // ux36 issue 6 (vs play-03): the dock radius is now a LADDER rung, not
+                // a literal — shapes.large (24dp), so an edit to PilloShapes moves
+                // the poster's inner panels with the cards under them.
+                shape = MaterialTheme.shapes.large,
                 color = dockBase,
                 contentColor = dockInk,
             ) {

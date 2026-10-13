@@ -71,6 +71,7 @@ import com.hefner.pillo.ui.medit.MedEditScreen
 import com.hefner.pillo.ui.meds.MedsScreen
 import com.hefner.pillo.ui.settings.SettingsScreen
 import com.hefner.pillo.ui.theme.PilloTheme
+import com.hefner.pillo.ui.theme.pilloBrand
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -140,7 +141,7 @@ class PilloMainActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 8.dp, vertical = 8.dp),
-                        shape = RoundedCornerShape(24.dp),
+                        shape = MaterialTheme.shapes.large, // ux36 issue 6: 24dp = panel rung
                         tonalElevation = 3.dp,
                         shadowElevation = 8.dp,
                         color = MaterialTheme.colorScheme.surface,
@@ -313,26 +314,33 @@ private fun RowScope.NavTab(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
+        // ux36 issue 1 (vs play-04): the SELECTED tab is the app's primary selection
+        // cue, and play-04's selection is royal blue. colorScheme.primary is royal
+        // blue in light (ux35 F0) but the green "taken" hue in dark, so the pill
+        // turned green on a dark-OS device. It now wears pilloBrand().blue — the one
+        // blue that is blue in both schemes — with the same white ink.
+        val brand = pilloBrand()
+        val pillFill = if (selected) brand.blue.copy(alpha = 0.22f) else Color.Transparent
+        val iconInk = if (selected) brand.blue
+        else MaterialTheme.colorScheme.onSurfaceVariant
         Box(
             modifier = Modifier
                 .size(44.dp)
-                .background(
-                    if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                    CircleShape,
-                ),
+                .background(pillFill, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             val scale by animateFloatAsState(if (selected) 1.1f else 1f, tween(200), label = "nav$label")
             Icon(
                 if (selected) onIcon else offIcon,
                 contentDescription = null,
+                tint = iconInk,
                 modifier = Modifier.scale(scale),
             )
         }
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+            color = if (selected) brand.blue else Color.Transparent,
         )
     }
 }

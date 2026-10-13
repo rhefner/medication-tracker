@@ -24,12 +24,28 @@ import androidx.compose.ui.unit.dp
  * progress, calendar heat) carries the same navy/yellow/blue voice. Green stays
  * the semantic "taken" hue (primary/success); the ramp rides above it via
  * [PilloBrand].
+ *
+ * ux36 issue 1 (vs play-01/02/04/07): the ramp is now a DEPENDENCY, not a
+ * decoration — the dark canvas/surface/surfaceVariant are brand navy, calendar
+ * adherence heat is brand blue in both schemes, the nav selection pill is brand
+ * blue, and every everyday surface gets its one yellow-emphasis moment through
+ * [PilloBrand.yellowOnSurface] (SectionHeader's value). The poster surfaces
+ * (hero wash, alarm) keep reading the poster [PilloBrand.yellow].
  */
 val BrandNavy = Color(0xFF16337E)
 val BrandBlue = Color(0xFF2E5BE6)
 
 /** Yellow emphasis accent, light theme (matches the HeroEmptyState emphasis ink). */
 val BrandYellowLight = Color(0xFFFFE45C)
+
+/**
+ * ux36 issue 1 (vs play-07's yellow emphasis headline): a yellow used as a VALUE
+ * on an ordinary surface has to stay legible, and the poster's pale 0xFFFFE45C is
+ * ~1.4:1 on white. So everyday surfaces wear this deeper gold, while the poster's
+ * own yellow (on navy) stays 0xFFFFE45C / 0xFFFFE082.
+ */
+val BrandYellowOnSurfaceLight = Color(0xFFB8860B)
+val BrandYellowOnSurfaceDark = Color(0xFFFFD54F)
 
 /** Yellow emphasis accent, dark theme (matches the HeroEmptyState emphasis ink). */
 val BrandYellowDark = Color(0xFFFFE082)
@@ -51,6 +67,13 @@ val primaryContainerDark = Color(0xFF005300)
 val onSurfaceDark = Color(0xFFE2E2E9)
 val onSurfaceVariantDark = Color(0xFFC0C7CE)
 
+// ux36 issue 1 (vs play-01/02/04): these three are the brand-navy canvas — the
+// previous grey-black (0F1115 / 171A1F / 252A31) had zero navy on it. Semantic
+// hues (green primary, error, tertiary) are untouched; see [DarkColors].
+private val DarkBrandBackground = Color(0xFF0B1B3F)
+private val DarkBrandSurface = Color(0xFF121C33)
+private val DarkBrandSurfaceVariant = Color(0xFF1B2540)
+
 private val DarkColors = darkColorScheme(
     primary = primaryDark,
     onPrimary = Color(0xFF003909),
@@ -58,11 +81,11 @@ private val DarkColors = darkColorScheme(
     onPrimaryContainer = Color(0xFF97F799),
     errorContainer = errorContainerDark,
     onErrorContainer = Color(0xFFFFB4AB),
-    background = backgroundDark,
+    background = DarkBrandBackground,
     onBackground = onSurfaceDark,
-    surface = surfaceDark,
+    surface = DarkBrandSurface,
     onSurface = onSurfaceDark,
-    surfaceVariant = surfaceVariantDark,
+    surfaceVariant = DarkBrandSurfaceVariant,
     onSurfaceVariant = onSurfaceVariantDark,
     outline = Color(0xFF8A9189),
 )
@@ -93,6 +116,15 @@ private val LightColors = lightColorScheme(
  * Brand ramp tokens resolved per color scheme. The alarm (audited-decorative) and
  * the hero gradient read their blues/yellows from here so the poster ramp has
  * exactly one source (ux35 F0: replace the 0xFF hardcodes with shared tokens).
+ *
+ * ux36 issue 2 (vs play-02/05/08): [isDark] is supplied by the provider, not read
+ * off the OS, so a poster that branches on it can never pick the other theme's
+ * ramp when Settings forces a mode — wash selection is theme-mode-safe by
+ * construction, and AlarmActivity/anything inside PilloTheme inherits that.
+ *
+ * ux36 issue 1 (vs play-07): [yellowOnSurface] is the yellow for values sitting on
+ * a plain surface. The poster yellow is pale by design (it glows on navy) and would
+ * be unreadable on white, so the emphasis vocabulary has two rungs off one token.
  */
 data class PilloBrand(
     /** Deep end of the poster ramp — the navy canvas. */
@@ -105,6 +137,14 @@ data class PilloBrand(
     val yellowInk: Color,
     /** Dark end of the dark-theme hero wash (deep navy -> [navy]). */
     val deepNavy: Color,
+    /**
+     * Which scheme the ramp resolves to. Resolved from the theme's own
+     * themeMode (see [PilloTheme]), so consumers branch on THIS and never on
+     * `isSystemInDarkTheme()`.
+     */
+    val isDark: Boolean = false,
+    /** Yellow for emphasis VALUES on ordinary (non-poster) surfaces. */
+    val yellowOnSurface: Color = yellow,
 )
 
 private val LightBrand = PilloBrand(
@@ -113,23 +153,34 @@ private val LightBrand = PilloBrand(
     yellow = BrandYellowLight,
     yellowInk = Color(0xFF4E3D00),
     deepNavy = BrandNavy,
+    yellowOnSurface = BrandYellowOnSurfaceLight,
+    isDark = false,
 )
 
 private val DarkBrand = PilloBrand(
-    // Dark mode keeps the Material You green scheme (the scheme itself isn't
-    // re-skinned); the brand ramp only supplies the poster surfaces.
+    // ux36 issue 1: dark's canvas/surface now ride the ramp too (DarkColors'
+    // background/surface read the same literals as [deepNavy]/navy below), while
+    // the semantic hues stay the Material You green scheme per spec.
     navy = BrandNavy,
     blue = Color(0xFF6E93FF),
     yellow = BrandYellowDark,
     yellowInk = Color(0xFF3B3000),
     deepNavy = Color(0xFF0B1B3F),
+    yellowOnSurface = BrandYellowOnSurfaceDark,
+    isDark = true,
 )
 
 /**
  * ux35 F1 (vs play-03/04/06): the app's shape language was the stock M3 default
  * — 29 non-hero `Card(` call sites all rendered 12dp corners, 4-8x tighter than
- * Pillo's panels. Declaring Shapes HERE lifts every implicit card at once;
- * explicit radii (nav bar 24dp, hero 28dp) keep their own values.
+ * Pillo's panels. Declaring Shapes HERE lifts every implicit card at once.
+ *
+ * ux36 issue 6 (vs play-03/05): the ladder is ordered and now fully consumed:
+ * chip (extraSmall/small ≤12) < card (medium 20) < panel/float (large 24) <
+ * poster (extraLarge 28). The hero wears extraLarge and the alarm action dock
+ * large (previously both hardcoded their radius, so a Shapes edit silently
+ * desynced the poster from every card under it). Explicit values survive only
+ * where they are sub-panel rungs (ScheduleRow 16) — see docs/iter36b.
  */
 private val PilloShapes = Shapes(
     extraSmall = RoundedCornerShape(10.dp),
@@ -147,8 +198,6 @@ val LocalPilloBrand = staticCompositionLocalOf { DarkBrand }
 fun pilloBrand(): PilloBrand = LocalPilloBrand.current
 
 /**
- * Theme with explicit mode: "system" follows the OS, "dark"/"light" force.
- *
  * ux22 W1: when [dynamicColor] is on (and the device is Android 12+), the wallpaper-based
  * Material You scheme replaces the hardcoded green palette; the brand scheme stays the
  * fallback for every other case, so the toggle defaults to off and can never strand a

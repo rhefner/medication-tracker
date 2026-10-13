@@ -85,6 +85,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.ui.components.HeroEmptyState
 import com.hefner.pillo.ui.components.MedIconChip
+import com.hefner.pillo.ui.components.SectionHeader
 import com.hefner.pillo.ui.components.StatCard
 import com.hefner.pillo.ui.util.StatusBadge
 import com.hefner.pillo.ui.util.TimeFmt
@@ -452,7 +453,15 @@ fun HomeScreen(
                 }
             }
             if (state.prnMeds.isNotEmpty()) {
-                item { SectionHeader("As-needed") }
+                item {
+                    // ux36 issue 1: same label+value vocabulary as the day buckets
+                    // (the yellow stays on the first due bucket so Home keeps ONE
+                    // yellow moment, per the iter35 spec).
+                    SectionHeader(
+                        text = "As-needed",
+                        value = state.prnMeds.size.toString(),
+                    )
+                }
                 items(state.prnMeds, key = { "prn-${it.id}" }) { med ->
                     // ux23 X3a/b: PRN cards match the dose-row rhythm — leading tinted
                     // icon, 'PRN' badge, 10dp vertical padding.
@@ -494,7 +503,19 @@ fun HomeScreen(
                 // ux35 F4: day groups and dose rows get animateItem() so adding/
                 // resolving a slot reflows with a 280ms move instead of blinking.
                 item(key = "hdr-${group.label}") {
-                    SectionHeader("${group.label} ${group.items.size}")
+                    // ux36 issue 1 (vs play-07): Home's one yellow-emphasis moment —
+                    // the day bucket's label stays royal-blue and only the VALUE
+                    // (doses due in this bucket) wears the brand yellow, so the
+                    // "one yellow moment per screen" spec is delivered here and not
+                    // only via StatCard's streak.
+                    val dueCount = group.items.count {
+                        it.status == DoseUiStatus.DUE || it.status == DoseUiStatus.MISSED
+                    }
+                    SectionHeader(
+                        text = group.label,
+                        value = if (dueCount > 0) dueCount.toString() else group.items.size.toString(),
+                        emphasisValue = dueCount > 0,
+                    )
                 }
                 items(group.items, key = { it.slotMillis.toString() + "-" + it.med.id }) { dose ->
                     DoseRow(
@@ -602,16 +623,6 @@ fun HomeScreen(
             item { Spacer(Modifier.height(12.dp)) }
         }
     }
-}
-
-@Composable
-private fun SectionHeader(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 8.dp),
-    )
 }
 
 @Composable

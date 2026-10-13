@@ -228,7 +228,11 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
                 )
             }
 
-            SectionCard("Appearance") {
+            // ux36 issue 3: the editor's other five cards pass eyebrow = true;
+            // Appearance was the one card that dropped out of the eyebrow dialect
+            // and fell back to titleMedium. Restored so every editor panel is one
+            // glyph (SectionCard's own comment: play-04's header+hairline rhythm).
+            SectionCard("Appearance", eyebrow = true) {
                 Text("Color", style = MaterialTheme.typography.titleSmall)
                 // ux29 D4: 44dp selectable swatches (Role.RadioButton + contentDescription)
                 // so TalkBack announces name + checked state; ring stays as visual cue.

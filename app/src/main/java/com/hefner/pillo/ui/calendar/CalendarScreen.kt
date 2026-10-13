@@ -57,7 +57,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.domain.DoseAction
 import com.hefner.pillo.ui.components.MedIconChip
+import com.hefner.pillo.ui.components.SectionHeader
 import com.hefner.pillo.ui.components.HeroEmptyState
+import com.hefner.pillo.ui.theme.pilloBrand
 import com.hefner.pillo.ui.util.StatusBadge
 import com.hefner.pillo.ui.util.TimeFmt
 import java.time.DayOfWeek
@@ -74,6 +76,11 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // ux24 Y1: pinned medium bar — collapses but never floats detached.
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    // ux36 issue 1 (vs play-04): one source for the heat ramp. The ramp itself is
+    // unchanged (0 / .15 / .45 / .75 / 1 alpha); only its hue moves off
+    // colorScheme.primary onto the brand's royal blue, so adherence looks like
+    // adherence in both schemes instead of green-in-dark / blue-in-light.
+    val heatBlue = pilloBrand().blue
 
     // Snackbar feedback for slot actions (with Undo), mirroring HomeScreen.
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
@@ -225,8 +232,17 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                                                     modifier = Modifier
                                                         .size(28.dp)
                                                         .background(
+                                                            // ux36 issue 1 (vs play-04):
+                                                            // adherence heat is brand
+                                                            // blue in BOTH schemes —
+                                                            // the dark scheme's primary
+                                                            // is the green "taken" hue,
+                                                            // so heat read as status,
+                                                            // not adherence. pilloBrand()
+                                                            // .blue is royal blue
+                                                            // everywhere.
                                                             if (heatAlpha > 0f) {
-                                                                MaterialTheme.colorScheme.primary.copy(alpha = heatAlpha)
+                                                                heatBlue.copy(alpha = heatAlpha)
                                                             } else {
                                                                 Color.Transparent
                                                             },
@@ -267,10 +283,7 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                                         Box(
                                             modifier = Modifier
                                                 .size(8.dp)
-                                                .background(
-                                                    MaterialTheme.colorScheme.primary.copy(alpha = alpha),
-                                                    CircleShape,
-                                                ),
+                                                .background(heatBlue.copy(alpha = alpha), CircleShape),
                                         )
                                         Spacer(Modifier.width(4.dp))
                                         Text(label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -284,13 +297,11 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
             // Selected day slots
             val sel = state.selected
             if (sel != null) {
-                item {
-                    Text(
-                        TimeFmt.format(sel, pattern = "EEE, MMM d"),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
+                item(key = "hdr-selected-day") {
+                    // ux36 issue 3 (vs play-04): the selected-day header joins the
+                    // shared section grammar — it was the same bare titleSmall
+                    // dialect Home and History had.
+                    SectionHeader(TimeFmt.format(sel, pattern = "EEE, MMM d"))
                 }
                 if (state.selectedSlots.isEmpty()) {
                     // ux34 H2 (vs play-01/05/08): hero empty state instead of a
