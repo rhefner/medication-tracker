@@ -39,6 +39,29 @@ object UxDecision {
      * default-first, distinct, sorted — the same `(listOf(snoozeDefault) +
      * SettingsStore.SNOOZE_OPTIONS)` the composable already reads.
      */
+    /**
+     * One decision per sheet render/tick (ux41 issue 0): what "Ring then" arms for the
+     * (hour, minute) the user set. `at` is the verbatim arm value and `label` is the same
+     * clock string the sheet shows — the chip ladder's rule moved to the sheet without
+     * forking it: the epoch is computed ONCE off the passed `nowMillis`, never re-read
+     * at tap time. The `plusDays(1)`-means-tomorrow rule is the one `minutesUntil` used
+     * to own: a clock time that is not strictly in the future of `now` already passed
+     * today, so tomorrow is the honest read.
+     */
+    fun sheetPlan(
+        nowMillis: Long,
+        hour: Int,
+        minute: Int,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Pair<Long, String> {
+        val now = java.time.ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(nowMillis), zone)
+        var target = now.withHour(hour).withMinute(minute).withSecond(0).withNano(0)
+        if (!target.isAfter(now)) target = target.plusDays(1)
+        val at = target.toInstant().toEpochMilli()
+        val label = String.format("%02d:%02d", hour, minute)
+        return at to label
+    }
+
     fun planLadder(minutes: List<Int>, snoozeDefault: Int, nowMillis: Long): List<PlanChip> =
         (listOf(snoozeDefault) + minutes)
             .distinct()
@@ -68,6 +91,34 @@ object UxDecision {
      * decision. 0 is the clear signal the Activity and the scheduler both recognise.
      */
     const val CLEAR_PLAN_SIGNAL_MILLIS: Long = 0L
+
+    /**
+     * The widget's full claim shape (ux41 issue 2/4): the SAME composition
+     * `NextDoseCalc.compute` runs — livePlans (claimed/inactive/past dropped) -> the
+     * earliest plan candidate -> min against the next scheduled candidate — so the
+     * precedence that picks "reminds" vs "due" at the widget's own seam is asserted,
+     * not modelled. `scheduledMillis` is null when no active schedule has a candidate.
+     */
+    fun widgetClaim(
+        scheduledMillis: Long?,
+        plannedPairs: List<Pair<Long, Long>>,
+        logs: List<DoseLog>,
+        activeMedIds: Set<Long>,
+        nowMillis: Long,
+    ): Pair<Long, Boolean>? {
+        val planned = livePlans(plannedPairs, logs, activeMedIds, nowMillis)
+            .minByOrNull { it.atMillis }
+        return listOfNotNull(scheduledMillis, planned?.atMillis)
+            .minByOrNull { it }
+            ?.let { at -> at to (planned != null && planned.atMillis == at) }
+    }
+
+    /**
+     * The label word the widget prints for the winner (ux41 issue 2): planned is a
+     * reminder claim, scheduled is a due promise. The widget's compose site renders
+     * this pair as "reminds <time>" / "due <time>".
+     */
+    fun widgetClaimWord(planned: Boolean): String = if (planned) "reminds" else "due"
 
     /**
      * The (slot) pairs the window straddles — the enumeration `unresolvedSlotsToday()`
@@ -137,9 +188,20 @@ object UxDecision {
     /** Kinds that settle a dose: TAKEN / SKIPPED. Both write a decision row. */
     val TERMINAL_ACTIONS: Set<DoseAction> = setOf(DoseAction.TAKEN, DoseAction.SKIPPED)
 
-    /** Terminal decision rows a med owns (distinct, sorted). */
+    /**
+     * Terminal decision rows a med owns (distinct, sorted).
+     *
+     * ux41 issue 4 (vs play-04) — the manual/back-dated rule, decided ONCE here: a
+     * back-filled row is a late MEMORIZATION, not a claim. History states "N back-dated"
+     * on its own header, the Home ring refuses credit for it (ux38 issue 3), and the
+     * streak is honest about it (ux37 issue 6) — so it must not claim the user's own
+     * plan reminder either. A plan rings exactly as promised until the med genuinely
+     * decides; the late memory still lives in History/Calendar/CSV unchanged.
+     * (`isBackdated`'s one-hour slack means an on-time take is NOT manual, so an honest
+     * same-slot take at/after the planned moment does claim — that is the decided case.)
+     */
     fun terminalSlotsFor(logs: List<DoseLog>, medId: Long): List<Long> = logs
-        .filter { it.medId == medId && it.action in TERMINAL_ACTIONS && !it.prn }
+        .filter { it.medId == medId && it.action in TERMINAL_ACTIONS && !it.prn && !it.manual }
         .map { it.scheduledAt }
         .distinct()
         .sorted()

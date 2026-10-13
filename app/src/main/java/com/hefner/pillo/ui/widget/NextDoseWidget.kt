@@ -88,6 +88,8 @@ object NextDoseCalc {
         // owns a terminal decision row at/after the planned moment has already answered
         // the dose, so its `planned_<medId>` record contributes nothing — `livePlans` is
         // the pure shape `UxDecision` owns, asserted in NextDosePrecedenceTest.
+        // ux41 issue 2: the claim's WORD also comes from UxDecision.widgetClaimWord,
+        // so "reminds"/"due" is one decision rather than two literals.
         val logs = app.container.repository.getAllLogs()
         val activeIds = meds.map { it.id }.toSet()
         val scheduler = com.hefner.pillo.alarm.AlarmScheduler(context)
@@ -217,7 +219,7 @@ class NextDoseWidget : GlanceAppWidget() {
                                     // and play-04's metric-action rule means an
                                     // EARLIER plan wins the widget instead of hiding.
                                     Text(
-                                        text = if (next.planned) "reminds ${next.timeText}" else "due ${next.timeText}",
+                                        text = (if (next.planned) UxDecision.widgetClaimWord(true) else UxDecision.widgetClaimWord(false)) + " ${next.timeText}",
                                         style = TextStyle(color = WidgetOnSurfaceVariant),
                                     )
                                 }

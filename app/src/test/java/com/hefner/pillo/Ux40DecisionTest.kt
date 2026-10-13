@@ -104,6 +104,35 @@ class Ux40DecisionTest {
         assertEquals(UxDecision.BootAction.NOTHING, UxDecision.bootDecision(slot, slot - 60_000L, logged = false))
     }
 
+    // ── ux41 issue 1 (vs play-05): rows shaped like real boots — logged is the real
+    // input the runtime (Repository.rescheduleAllAndFireMissed) now passes ───────
+    //
+    // Repository: logged = dao.findLog(entity.id, slot) != null, then
+    // bootDecision(slot, nowMillis, logged = logged), gated only by the two documented
+    // runtime windows (overdueFor > MISSED_GUARD 25 min, <= CATCH_UP_WINDOW 4 h). The
+    // rows below are those gates + this function, which together ARE the boot decision.
+
+    @Test
+    fun `boot rows shaped like real boots - logged outranks the clock on every branch`() {
+        val slot = 10_000_000L
+        // Logged + 60 min overdue: inside catch-up and over the guard, but the real
+        // logged=true is what decides — the "logged outranks everything" rule.
+        assertEquals(UxDecision.BootAction.NOTHING, UxDecision.bootDecision(slot, slot + 60 * 60_000L, logged = true))
+        // 5 h overdue, unlogged: past catch-up, nothing — same read from any logged value.
+        assertEquals(UxDecision.BootAction.NOTHING, UxDecision.bootDecision(slot, slot + 5 * 60 * 60_000L, logged = false))
+        // 30 min overdue, logged: RING would be inside the ring window, but a logged
+        // slot is settled and must never ring a second time.
+        assertEquals(UxDecision.BootAction.NOTHING, UxDecision.bootDecision(slot, slot + 30 * 60_000L, logged = true))
+        // 30 min overdue, unlogged: the one boot that rings.
+        assertEquals(UxDecision.BootAction.RING, UxDecision.bootDecision(slot, slot + 30 * 60_000L, logged = false))
+        // 60 min overdue, unlogged: the one boot that writes exactly one row.
+        assertEquals(UxDecision.BootAction.MISSED_ROW, UxDecision.bootDecision(slot, slot + 60 * 60_000L, logged = false))
+        // The guard's side is the RUNTIME gate, asserted as constants so the gate and
+        // the decision cannot disagree by more than a review note: guard < ring < catch.
+        assertTrue(UxDecision.MISSED_GUARD_MILLIS < UxDecision.RING_WINDOW_MILLIS)
+        assertTrue(UxDecision.RING_WINDOW_MILLIS < UxDecision.CATCH_UP_WINDOW_MILLIS)
+    }
+
     // ── ux40 issue 2: the plan record is a claim with an expiry ─────────────
 
     private fun log(medId: Long, scheduledAt: Long, action: DoseAction, prn: Boolean = false) =

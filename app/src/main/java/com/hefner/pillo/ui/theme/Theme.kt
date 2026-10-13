@@ -196,12 +196,19 @@ data class PilloBrand(
      * preset ladder's selection is one treatment consistent across the list; ours shipped
      * two documented alphas for it (nav pill 0.22, selected preset 0.12) plus two more
      * consumers that had their own opinions. One brand-relative number, four consumers,
-     * asserted in ShapeLadderTest: `brandSelectionWash()`.
+     * asserted in PilloBrandGuaranteesTest (ux41 issue 3): the alpha constant
+     * and both instances' wash resolution — no longer prose pinned to the wrong file.
      */
     val selectionWashAlpha: Float = 1f,
 )
 
-private val LightBrand = PilloBrand(
+/**
+ * ux41 issue 3 (vs play-03): the two instances are internal-named so
+ * `PilloBrandGuaranteesTest` can pin them without a composition. They stay private-
+ * val-level otherwise: only the brand accessors (`pilloBrand()` / `pilloHairline()`)
+ * reach screens, and this keeps the two-rung guarantee testable rather than a comment.
+ */
+internal val LightBrand = PilloBrand(
     navy = LightBrandNavy,
     blue = LightBrandBlue,
     yellow = BrandYellowLight,
@@ -214,7 +221,7 @@ private val LightBrand = PilloBrand(
     selectionWashAlpha = BrandSelectionWashAlpha,
 )
 
-private val DarkBrand = PilloBrand(
+internal val DarkBrand = PilloBrand(
     // ux36 issue 1: dark's canvas/surface now ride the ramp too (DarkColors'
     // background/surface read the same literals as [deepNavy]/navy below), while
     // the semantic hues stay the Material You green scheme per spec.

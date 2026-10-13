@@ -313,11 +313,18 @@ class Repository(
             if (prev != null) {
                 val slot = prev.toInstant().toEpochMilli()
                 val overdueFor = nowMillis - slot
-                if (overdueFor > missedGuard && overdueFor <= catchUpWindow &&
-                    dao.findLog(entity.id, slot) == null
-                ) {
+                // ux41 issue 1 (vs play-05): `logged` was hoisted out of the condition so
+                // the REAL logged input reaches the decision. The gate used to short-circuit
+                // `findLog(...) == null` inside the `if` and then hard-wire `logged = false`,
+                // so bootDecision's "logged outranks everything" rule never saw true from
+                // this path — the boot decision was jointly decided by the tested function
+                // and an untested outer condition. Now the decision is called for every
+                // med with an overdue slot inside catch-up, exactly like the Ux40DecisionTest
+                // rows; the non-logged behaviour of the branches below is unchanged.
+                val logged = dao.findLog(entity.id, slot) != null
+                if (overdueFor > missedGuard && overdueFor <= catchUpWindow) {
                     // The decision itself is the tested function, not arithmetic here.
-                    if (UxDecision.bootDecision(slot, nowMillis, logged = false) ==
+                    if (UxDecision.bootDecision(slot, nowMillis, logged = logged) ==
                         UxDecision.BootAction.RING
                     ) {
                         AlarmNotifier.show(context, entity, slot, snoozed = false, soundUri = settings.snapshot.alarmSoundUri)
@@ -326,16 +333,21 @@ class Repository(
                     }
                     // Older than the ring window but inside catch-up: account for the
                     // slot honestly as a skipped (missed) dose rather than dropping it.
-                    dao.insertLog(
-                        DoseLogEntity(
-                            medId = entity.id,
-                            medName = entity.name,
-                            scheduledAt = slot,
-                            actionAt = nowMillis,
-                            action = DoseAction.SKIPPED.name,
-                            prn = false,
-                        ),
-                    )
+                    // ux41 issue 1: the guard lives HERE instead of in the outer `if` so
+                    // the decision seam sees the real logged value; a slot that already
+                    // owns a log row is settled and gets no row written for it either.
+                    if (!logged) {
+                        dao.insertLog(
+                            DoseLogEntity(
+                                medId = entity.id,
+                                medName = entity.name,
+                                scheduledAt = slot,
+                                actionAt = nowMillis,
+                                action = DoseAction.SKIPPED.name,
+                                prn = false,
+                            ),
+                        )
+                    }
                 }
             }
             scheduler.scheduleNext(entity.id, med.schedule, now)

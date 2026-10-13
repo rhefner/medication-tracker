@@ -1111,6 +1111,14 @@ private fun AlarmScreen(
     // scheduling primitive, and the log row says SNOOZED like every other re-fire.
     if (showReschedule) {
         val timeState = rememberTimePickerState(is24Hour = clock24h)
+        // ux41 issue 0 (vs play-02): the sheet is the chip ladder's sibling, so it gets
+        // the same rule: ONE frozen decision per render/tick, armed verbatim. Before
+        // this the epoch was computed inside the onClick from a live
+        // System.currentTimeMillis() + minutesUntil(ZonedDateTime.now() per call), so
+        // recomposition between render and tap silently shifted what the printed clock
+        // time actually armed. The ladder freezes per ticker pass (:290/:299) and arms
+        // chip.at verbatim (:1057); this sheet now reads UxDecision.sheetPlan.
+        val sheetAt = UxDecision.sheetPlan(System.currentTimeMillis(), timeState.hour, timeState.minute).first
         ModalBottomSheet(onDismissRequest = { showReschedule = false }) {
             Column(
                 modifier = Modifier
@@ -1131,15 +1139,13 @@ private fun AlarmScreen(
                 TimePicker(state = timeState)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        // ux40 issue 0 (1): the sheet resolves its clock time to an
-                        // OFFSET first, then arms now + offset, so what the user picks is
-                        // what gets armed — the same one-decision rule the chips follow.
+                        // ux41 issue 0 (vs play-02): arms the sheet's OWN frozen decision
+                        // verbatim, exactly like the chips arm chip.at. (ux40's "offset
+                        // first" note described this same intent while the code still
+                        // read a live clock at tap time — the seam is what moved.)
                         onClick = {
                             showReschedule = false
-                            onPlanReminder(
-                                System.currentTimeMillis() +
-                                    minutesUntil(timeState.hour, timeState.minute) * 60_000L,
-                            )
+                            onPlanReminder(sheetAt)
                         },
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text("Ring then") }
@@ -1189,18 +1195,10 @@ private fun ExitCircleButton(
     }
 }
 
-/**
- * Minutes from NOW until the next occurrence of (hour, minute) — a clock time is
- * always in the future on this surface (a time already passed today would have
- * already rung), so tomorrow is the honest read of a clock time in the past.
- */
-private fun minutesUntil(hour: Int, minute: Int): Int {
-    val zone = ZoneId.systemDefault()
-    val now = ZonedDateTime.now(zone)
-    var target = now.withHour(hour).withMinute(minute).withSecond(0).withNano(0)
-    if (!target.isAfter(now)) target = target.plusDays(1)
-    return java.time.Duration.between(now, target).toMinutes().toInt().coerceAtLeast(1)
-}
+// ux41 issue 0: this private helper is deleted. It owned the plusDays(1)-means-tomorrow
+// rule while re-reading ZonedDateTime.now() per invocation, so the epoch a sheet tap
+// armed drifted against the clock time the sheet printed. UxDecision.sheetPlan is now
+// that rule, frozen per render/tick and asserted in Ux40DecisionTest.
 
 // ux39 issue 0 (4): this private ladder is deleted. The chip strip used to own a
 // copy of Settings' snooze vocabulary (5/10/15/30/60) while Settings owned the
