@@ -47,17 +47,21 @@ Review source: `docs/iter38-review.json` — 6 issues (4 high / 2 med). All 6 sh
 3. **Issue 2 — the alarm's claims match its behaviour (vs play-02).**
    All five sub-fixes inside `AlarmActivity.kt` / `AlarmScheduler.kt`, with
    ux37's honest log semantics left exactly where they were:
-   - **(a)** `cancelRinging(medId, slotMillis)` cancels the ringing med's own
-     MAIN+SNOOZE pairs for the slot that already passed — the pair `cancel(id,
-     schedule)` is forward-looking and therefore blind to. Skip-all's
-     "no more reminders" is now provable instead of aspirational.
+   - **(a)** `cancel(medId, schedule)` tears down the ringing med's whole MAIN
+     chain (its NEXT scheduled slot was about to ring behind the promise) and
+     `cancelRinging(medId, slotMillis)` also kills the SNOOZE re-fire armed for
+     the slot that already passed — the pair `cancel(id, schedule)` is
+     forward-looking and therefore blind to. Skip-all's "no more reminders" is
+     provable for both halves of the med's own alarm.
    - **(b)** the caption names the others: `Also skipping: Metformin,
      Lisinopril` (count past 2), so the number can be checked against meds the
      user recognises.
-   - **(c)** `planIntent()` ships `EXTRA_PLAN_DAY` + `EXTRA_PLAN_SLOTS`;
-     `PilloMainActivity` offers them to `home/PlanLaunch.kt` (one-shot mailbox,
-     covering both `onNewIntent` and cold-start `onCreate`) and Home calls out
-     exactly those slots via `HomeState.highlightedSlots`.
+   - **(c)** `planIntent()` ships `EXTRA_PLAN_DAY`, `EXTRA_PLAN_SLOTS` and
+     `EXTRA_PLAN_MEDS`; `PilloMainActivity` offers them to `home/PlanLaunch.kt`
+     (one-shot mailbox, covering both `onNewIntent` and cold-start `onCreate`),
+     and Home surfaces the window it was sent to as a dismissible callout naming
+     the meds (`Reminders you stepped away from - Metformin, …`), so the visit
+     lands on the window the poster counted instead of ordinary Home.
    - **(d)** one deadline line on the poster's own 30s tick: `Will log as missed
      in 12m` → `Logging this as missed`, so the 30-minute EXPIRED write is a
      visible choice rather than a silent event.

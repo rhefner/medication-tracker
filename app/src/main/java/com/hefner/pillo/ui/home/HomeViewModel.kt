@@ -73,6 +73,8 @@ data class HomeState(
      * from a poster that counted a window is visibly different from opening the app.
      */
     val highlightedSlots: Set<Long> = emptySet(),
+    /** ux38 issue 2 (c): the meds behind the poster's window, so Home can name them. */
+    val highlightedMedNames: List<String> = emptyList(),
 )
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
@@ -83,10 +85,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** ux38 issue 2 (c): the slots the alarm's poster sent the user to read. */
     private val planSlots = kotlinx.coroutines.flow.MutableStateFlow<Set<Long>>(emptySet())
+    private val planMeds = kotlinx.coroutines.flow.MutableStateFlow<List<Long>>(emptyList())
 
-    /** Called by HomeScreen when the alarm launched the app on a window. */
-    fun showPlanWindow(slots: List<Long>) {
+    /** Called when the alarm poster launched the app on its window. */
+    fun showPlanWindow(slots: List<Long>, meds: List<Long> = emptyList()) {
         planSlots.value = slots.toSet()
+        planMeds.value = meds.distinct()
     }
 
     /** Clears the callout once the user navigates away / dismisses. */
@@ -116,6 +120,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 welcomeDismissed = settings.welcomeDismissed,
                 batteryOptDismissed = settings.batteryOptDismissed,
                 highlightedSlots = planSlots.value,
+                highlightedMedNames = planMeds.value.mapNotNull { id ->
+                    runCatching { container.repository.getMed(id)?.name }.getOrNull()
+                }.distinct(),
             )
         }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())

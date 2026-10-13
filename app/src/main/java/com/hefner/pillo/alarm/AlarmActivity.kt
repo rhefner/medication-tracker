@@ -337,7 +337,13 @@ class AlarmActivity : ComponentActivity() {
             // only rebuilds FORWARD candidates from the schedule — the slot that
             // already passed is not in that set. Cancelling it explicitly is what
             // makes "no more reminders" provable rather than a promise.
+            // ux38 issue 2 (a) (vs play-02): two things have to die for the caption to
+            // be true. (1) cancelRinging tears down the SNOOZE re-fire armed for this
+            // very slot (forward-looking `cancel` is blind to a slot already passed);
+            // (2) the med's own MAIN chain must go too, or the NEXT scheduled slot
+            // rings behind the promise. Both, then finish.
             med?.let { m ->
+                container.scheduler.cancel(medId, m.schedule)
                 container.scheduler.cancelRinging(medId, slotMillis)
             }
             // ux38 issue 4 (2) (vs play-01/04): a metric always ships its action, and
@@ -420,11 +426,15 @@ class AlarmActivity : ComponentActivity() {
             )
             putExtra(EXTRA_PLAN_DAY, java.time.LocalDate.now().toString())
             putExtra(EXTRA_PLAN_SLOTS, unresolvedWindow.map { it.second }.distinct().toLongArray())
+            // ux38 issue 2 (c): the meds behind those slots, so the callout names
+            // them instead of reciting the poster's number back at the user.
+            putExtra(EXTRA_PLAN_MEDS, unresolvedWindow.map { it.first }.distinct().toLongArray())
         }
     companion object {
         /** ux38 issue 2 (c): the window the poster sent the user to. */
         const val EXTRA_PLAN_DAY = "plan_day"
         const val EXTRA_PLAN_SLOTS = "plan_slots"
+        const val EXTRA_PLAN_MEDS = "plan_meds"
     }
 
 

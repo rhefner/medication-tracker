@@ -133,7 +133,10 @@ class PilloMainActivity : ComponentActivity() {
         val slots = intent?.getLongArrayExtra(
             com.hefner.pillo.alarm.AlarmActivity.EXTRA_PLAN_SLOTS,
         )?.toList().orEmpty()
-        if (slots.isNotEmpty()) com.hefner.pillo.ui.home.PlanLaunch.offer(slots)
+        val meds = intent?.getLongArrayExtra(
+            com.hefner.pillo.alarm.AlarmActivity.EXTRA_PLAN_MEDS,
+        )?.toList().orEmpty()
+        if (slots.isNotEmpty()) com.hefner.pillo.ui.home.PlanLaunch.offer(slots, meds)
     }
 
     private fun refreshPerms() {
@@ -265,10 +268,10 @@ class PilloMainActivity : ComponentActivity() {
                 composable("home") {
                     // ux38 issue 2 (c): take the parked window exactly once, then let
                     // Home's own state drive everything from here.
-                    val planSlots = remember { PlanLaunch.take() }
+                    val plan = remember { PlanLaunch.take() }
                     val homeViewModel: HomeViewModel = viewModel()
-                    LaunchedEffect(planSlots) {
-                        if (planSlots.isNotEmpty()) homeViewModel.showPlanWindow(planSlots)
+                    LaunchedEffect(plan) {
+                        if (plan.first.isNotEmpty()) homeViewModel.showPlanWindow(plan.first, plan.second)
                     }
                     HomeScreen(
                         viewModel = homeViewModel,

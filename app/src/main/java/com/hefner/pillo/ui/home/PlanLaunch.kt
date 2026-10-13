@@ -17,17 +17,21 @@ package com.hefner.pillo.ui.home
 object PlanLaunch {
     @Volatile
     private var pending: List<Long> = emptyList()
+    private var pendingMeds: List<Long> = emptyList()
 
-    /** Called from the Activity with the slots the poster enumerated. */
-    fun offer(slots: List<Long>) {
+    /** Called from the Activity with the slots (and meds) the poster enumerated. */
+    @Synchronized
+    fun offer(slots: List<Long>, meds: List<Long> = emptyList()) {
         pending = slots.toList()
+        pendingMeds = meds.toList()
     }
 
     /** Read-once: the act of reading is the act of clearing, so a rebuild can't re-show it. */
     @Synchronized
-    fun take(): List<Long> {
-        val out = pending
+    fun take(): Pair<List<Long>, List<Long>> {
+        val out = pending to pendingMeds
         pending = emptyList()
+        pendingMeds = emptyList()
         return out
     }
 }

@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.runtime.remember
 import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.Edit
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -163,6 +165,13 @@ fun HomeScreen(
     // row target, so the med's whole life was reachable only via a trailing edit
     // icon. Same one-row-of-UI-state pattern as ux37's `detailRow`.
     var sheetMed by remember { mutableStateOf<Medication?>(null) }
+    // ux38 issue 2 (c) (vs play-02): the poster counted a window and sent the user to
+    // read it. Home keeps drawing its own rows (the slots are ordinary rows) and adds
+    // this quiet callout so arriving FROM a poster is visibly different from just
+    // opening the app. It is the same slot set, never a second source of truth, and
+    // the first interaction anywhere clears it.
+    var planNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(state.highlightedSlots) { planNames = state.highlightedMedNames }
     // ux38 issue 3 (2): the honest past entry, now reachable from Home's confirmed-
     // empty branch as well as History.
     var showPastDose by remember { mutableStateOf(false) }
@@ -490,6 +499,43 @@ fun HomeScreen(
             // while loading && nothing has arrived yet the list draws a skeleton.
             if (state.loading && state.groups.isEmpty() && state.prnMeds.isEmpty()) {
                 item(key = "home-skeleton") { SkeletonPanel() }
+            }
+            // ux38 issue 2 (c) (vs play-02): the window the poster counted, named.
+            // The slots themselves are ordinary rows here (this is Home, not a new
+            // surface); this callout is the difference between "you sent me here"
+            // and having opened the app, and it dismisses on the first interaction.
+            if (planNames.isNotEmpty()) {
+                item(key = "home-plan-window") {
+                    OutlinedCard(
+                        onClick = { viewModel.clearPlanWindow() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.NotificationsActive,
+                                contentDescription = null,
+                                tint = pilloBrand().blueOnSurface,
+                            )
+                            // ux38 issue 2 (c): named, not counted. The poster already
+                            // showed the number; the app it sent you to can name the
+                            // meds behind it, which is what makes the visit land.
+                            Text(
+                                "Reminders you stepped away from - " +
+                                    planNames.take(3).joinToString(", ") +
+                                    if (planNames.size > 3) " +${planNames.size - 3}" else "",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { viewModel.clearPlanWindow() }) {
+                                Text("Done")
+                            }
+                        }
+                    }
+                }
             }
             if (state.prnMeds.isNotEmpty()) {
                 // ux37 issue 0 (vs play-07): the PRN block is one panel of divided
