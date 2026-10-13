@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.hefner.pillo.PilloApp
 import com.hefner.pillo.data.Repository
 import com.hefner.pillo.domain.DoseAction
+import com.hefner.pillo.domain.UxDecision
 import com.hefner.pillo.domain.Medication
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -77,7 +78,11 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
 
     val state: StateFlow<CalendarState> = combine(
         container.repository.observeActiveMeds(),
-        container.repository.observeLogsSince(System.currentTimeMillis() - 365L * 24 * 3600_000),
+                // ux43 issue 2 (vs play-04): the log window is ONE number. The calendar read
+        // 365 days while History streamed 90 and the past-dose sheet reached 90 — three
+        // literals for one log, so a route could promise coverage it did not have. The
+        // calendar's heat is now the same span History captions.
+        container.repository.observeLogsSince(System.currentTimeMillis() - UxDecision.LOG_WINDOW_MILLIS),
         container.settings.flow,
         month,
         selected,

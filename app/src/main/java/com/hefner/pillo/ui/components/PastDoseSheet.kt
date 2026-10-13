@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
+import com.hefner.pillo.domain.UxDecision
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,8 +47,8 @@ import java.time.format.DateTimeFormatter
  * WHO can call it: History, and now Home's confirmed-empty branch too.
  */
 
-/** How far back the honest past entry may reach: the same window History shows. */
-const val PastDoseWindowDays: Long = 90L
+/** How far back the honest past entry may reach: the app's ONE log window (ux43). */
+const val PastDoseWindowDays: Long = UxDecision.LOG_WINDOW_DAYS
 
 /** One active med offered by the sheet. `amount` is the dose the stock math uses. */
 data class PastDoseOption(

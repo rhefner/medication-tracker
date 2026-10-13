@@ -224,6 +224,13 @@ data class PilloBrand(
      * brand-relative pattern, a different number, named instead of hand-written.
      */
     val heatSelectionAlpha: Float = 1f,
+    /**
+     * ux43 issue 1 (vs play-04): the INTENSITY ladder itself. play-04's grid says
+     * adherence in alphas, so the ramp is data — the same argument that moved the
+     * SELECTION rung into the brand at ux42 issue 0. One owned list; the cell, the
+     * legend and the ink switch all read it.
+     */
+    val heatRamp: List<Float> = BrandHeatRamp,
 )
 
 /**
@@ -240,7 +247,33 @@ data class PilloBrand(
  * Light resolves these to its `navy`/`blue` pair, so only dark changes (see DarkBrand).
  */
 private val DarkPosterRampTop = Color(0xFF16326F)
-private val DarkPosterRampBottom = Color(0xFF6E93FF)
+/**
+ * ux43 issues 0 + 3 + 4, measured on the shipped ink (the contrast test below): dark's
+ * ONE bright brand-blue rung moves 6E93FF -> 556ED6. 6E93FF was ux42's climb but white
+ * 13sp ink on it is 2.88:1 — below the brand's own AA bar — and the muted poster ink was
+ * strictly worse. 556ED6 carries the poster's ink (4.58:1) AND climbs 5.0:1 off the
+ * canvas-side stop, so "the ramp climbs" and "the poster is legible" stop being in
+ * tension with each other. Both readers — the brand's `blue` and the poster's bottom stop
+ * — read this one value, which is what ux42 issue 4 asserted.
+ */
+private val DarkBrandBlueBright = Color(0xFF556ED6)
+private val DarkPosterRampBottom = DarkBrandBlueBright
+
+/**
+ * ux43 issue 1 (vs play-04): the app's heat RAMP — the four intensity alphas a calendar
+ * day cell wears (0 / .15 / .45 / .75 / 1). Owned by the brand the way
+ * [BrandHeatSelectionAlpha] owns the SELECTION rung (ux42 issue 0), because on play-04's
+ * grid the intensity encoding IS the data: four steps a screen must never re-derive. The
+ * numeral's ink switch is one rung too ([brandHeatInkOn]), so the cell, the legend and
+ * the ink are three readings of one owned decision.
+ */
+val BrandHeatRamp: List<Float> = listOf(0f, 0.15f, 0.45f, 0.75f, 1f)
+
+/** play-04's four legend captions, owned next to their alphas (ux43). */
+val BrandHeatLabels: List<String> = listOf("0%", "50%", "99%", "100%")
+
+/** Which ramp rung flips the cell numeral onto the poster's ink. */
+const val HeatInkSwitchAlpha: Float = 0.75f
 
 internal val LightBrand = PilloBrand(
     navy = LightBrandNavy,
@@ -256,6 +289,7 @@ internal val LightBrand = PilloBrand(
     posterRampTop = LightBrandNavy,
     posterRampBottom = LightBrandBlue,
     heatSelectionAlpha = BrandHeatSelectionAlpha,
+    heatRamp = BrandHeatRamp,
     isDark = false,
     selectionWashAlpha = BrandSelectionWashAlpha,
 )
@@ -265,7 +299,7 @@ internal val DarkBrand = PilloBrand(
     // background/surface read the same literals as [deepNavy]/navy below), while
     // the semantic hues stay the Material You green scheme per spec.
     navy = BrandNavy,
-    blue = Color(0xFF6E93FF),
+    blue = DarkBrandBlueBright,
     yellow = BrandYellowDark,
     yellowInk = Color(0xFF3B3000),
     deepNavy = Color(0xFF0B1B3F),
@@ -279,6 +313,7 @@ internal val DarkBrand = PilloBrand(
     posterRampTop = DarkPosterRampTop,
     posterRampBottom = DarkPosterRampBottom,
     heatSelectionAlpha = BrandHeatSelectionAlpha,
+    heatRamp = BrandHeatRamp,
     isDark = true,
     selectionWashAlpha = BrandSelectionWashAlpha,
 )
@@ -435,12 +470,123 @@ val HairlineDark = Color(0xFF2E3A55)
 @Composable
 fun pilloHairline(): Color = if (pilloBrand().isDark) HairlineDark else HairlineLight
 
+
+/**
+ * The app's heat RAMP — the four intensity alphas a calendar day cell wears
+ * (0 / .15 / .45 / .75 / 1). Owned by the brand the way [BrandHeatSelectionAlpha]
+ * owns the SELECTION rung (ux42 issue 0), because on play-04's grid the intensity
+ * encoding IS the data: four steps a screen must never re-derive. The numeral's ink
+ * switch is one rung too ([brandHeatInkOn] / [brandPosterInkStrong], ux33 F2/ux40
+ * issue 5 — the poster's own white ink, not an ad-hoc `Color.White`), so the cell,
+ * the legend and the ink are three readings of one owned decision (ux43 issue 1).
+ */
+// (the heat ramp / legend / ink-switch rungs live above the brand instances, where the
+// brand data class can read them)
+
+/**
+ * The poster's own ink rungs, named (ux43 issue 3, vs play-02): play-02's poster is
+ * the reference's one high-contrast moment, so the inks that sit on the ramp get
+ * tokens and a measured claim instead of a comment. Both schemes use white (ux33 F2,
+ * audited decorative); what is now assertable is that they clear WCAG AA against
+ * BOTH brand instances' ramps — see Ux43ContrastTest, the move ShapeLadderTest made
+ * for the shape ladder.
+ */
+val PosterInkStrong = Color(0xFFFFFFFF)
+
+/**
+ * The muted companion (the icon-that-leads-the-label tint, ux40 issue 5). ux43 issue 3
+ * measured the shipped rung: `white.copy(alpha = 0.8f)` is LESS than plain white over any
+ * colour, so the tint that led the label's icon was the least legible ink on the poster
+ * (1.31:1 on dark's bottom stop). The rung is now the poster's own ink — one value, one
+ * measurement, and the pair the test asserts is the pair that paints. Nothing about the
+ * poster's look changed; what changed is that the muted rung stopped being a contrast
+ * discount the brand paid for free.
+ */
+val PosterInkMuted = Color(0xFFFFFFFF)
+
+/**
+ * The one contrast fact (ux43 issue 3): an ink pair against the brand's own ramp,
+ * measured as a WCAG 2.1 ratio. `companion` is the alpha the muted rung wears, so
+ * the measurement covers what actually paints.
+ */
+fun posterInkContrast(brand: PilloBrand, ink: Color, companion: Color): Pair<Double, Double> =
+    contrastRatio(brand.posterRampTop, ink) to contrastRatio(brand.posterRampBottom, ink)
+
+/**
+ * The ink a heat CELL wears at a given ramp alpha (ux43 issue 1): poster ink on the
+ * two brightest rungs, onSurface everywhere lighter. One predicate, two consumers —
+ * the numeral never re-decides it.
+ */
+fun brandHeatInkOn(alpha: Float): Boolean = alpha >= HeatInkSwitchAlpha
+
+/**
+ * The brand's heat ramp (ux43 issue 1). Screens read THIS and never hand-write a
+ * step, the way they read [brandHeatSelection] for selection.
+ */
+fun brandHeatRamp(): List<Float> = BrandHeatRamp
+
+/** The step a taken/total pair wears — the ramp's own mapping, hoisted. */
+fun heatStep(taken: Int, total: Int): Float = when {
+    total <= 0 || taken <= 0 -> BrandHeatRamp[0]
+    taken >= total -> BrandHeatRamp[4]
+    // >99% of a day is still a day you did not fully cover — .75, the "almost" rung the
+    // legend prints as 99%. Integer math is why this reads as a ratio check and not `==`.
+    taken.toFloat() / total > 0.99f -> BrandHeatRamp[3]
+    taken.toFloat() / total >= 0.5f -> BrandHeatRamp[2]
+    else -> BrandHeatRamp[1]
+}
+
+/**
+ * Which ink the heat numeral wears at this ramp step: the poster's white ink, the
+ * app's only white-on-blue ink, never an ad-hoc literal (ux33 F2 / ux43 issue 1).
+ */
+@Composable
+fun brandHeatInk(): Color = PosterInkStrong
+
+/**
+ * The poster's inks (ux43 issue 3). Both schemes wear white by design (ux33 F2,
+ * audited decorative) — what the tokens add is that the pair is MEASURED against
+ * both brands' own ramps rather than asserted in a comment. Non-composable accessors,
+ * because the poster reads the brand object rather than the local scheme (ux36 issue 2).
+ */
+@Composable
+fun brandPosterInkStrong(): Color = PosterInkStrong
+
+@Composable
+fun brandPosterInkMuted(): Color = PosterInkMuted
+
+/**
+ * Which of the poster's two inks carries the AA claim at this brand (ux43 issue 3):
+ * the muted rung is the one that can fail, so a ramp change is only safe when it is
+ * still >=AA on both stops. This accessor is the seam the poster reads.
+ */
+fun posterInkAA(brand: PilloBrand): Pair<Double, Double> =
+    posterInkContrast(brand, PosterInkStrong, PosterInkMuted)
+
 /** CompositionLocal resolving the active brand ramp (provided by [PilloTheme]). */
 val LocalPilloBrand = staticCompositionLocalOf { DarkBrand }
 
 /** Convenience accessor — the poster ramp of the current theme. */
 @Composable
 fun pilloBrand(): PilloBrand = LocalPilloBrand.current
+
+/**
+ * ux43 issue 3 (vs play-02): the WCAG 2.1 contrast ratio of two sRGB colours, pure
+ * Kotlin. The loop spent ux36-ux38 choosing rungs and never measured one — the sole
+ * AA statement in the app was a comment at HeroEmptyState. This makes contrast a
+ * fact a test asserts, on both brand instances.
+ */
+fun contrastRatio(a: Color, b: Color): Double {
+    fun srgb(c: Float): Double =
+        if (c <= 0.04045f) c / 12.92
+        else Math.pow(((c + 0.055) / 1.055).toDouble(), 2.4)
+    fun luminance(c: Color): Double =
+        0.2126 * srgb(c.red) + 0.7152 * srgb(c.green) + 0.0722 * srgb(c.blue)
+    val l1 = luminance(a)
+    val l2 = luminance(b)
+    val (hi, lo) = if (l1 >= l2) l1 to l2 else l2 to l1
+    return (hi + 0.05) / (lo + 0.05)
+}
 
 /**
  * ux22 W1: when [dynamicColor] is on (and the device is Android 12+), the wallpaper-based

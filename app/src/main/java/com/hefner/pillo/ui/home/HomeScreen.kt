@@ -84,6 +84,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import com.hefner.pillo.domain.UxDecision
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -263,7 +264,13 @@ fun HomeScreen(
         // and the hero/welcome CTA (issue 4) are now the only owners.
     ) { padding ->
         LazyColumn(
+            // ux43 issue 5 (vs play-03): the list is the app's row address map. It
+            // carries a testTag so the instrumented layer can address the row set by
+            // name — Compose 1.7.6 has Modifier.testTag and no testTagsAsResourceId
+            // (the newer accessor the fix field named), so testTag is the honest seam:
+            // onNodeWithTag resolves it on-device.
             modifier = Modifier
+                .testTag("home-list")
                 .fillMaxSize()
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .padding(padding)
@@ -1233,8 +1240,8 @@ private fun TodayProgressRing(state: HomeState) {
     // changes nothing stays silent and the ring's own crossing is what speaks.
     var announcedRing by remember { mutableStateOf<Pair<String?, Boolean>?>(null) }
     val nextRing = UxDecision.announceOn(announcedRing?.first, ringSentence)
+    // ux43 issue 0: same one-rule caller — publish on `second` alone.
     if (nextRing.second) announcedRing = nextRing
-    else if (announcedRing?.first != nextRing.first) announcedRing = nextRing
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier.semantics {
@@ -1244,7 +1251,7 @@ private fun TodayProgressRing(state: HomeState) {
             // plus the range, so stating them together keeps the claim assertable —
             // a reader gets 0f..100f at ringPercent, the number the arc draws.
             set(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(ringPercent.toFloat(), 0f..100f, steps = 0))
-            contentDescription = nextRing.first
+            contentDescription = announcedRing?.first ?: nextRing.first
             // ux42 issue 3 (2): same rule, opposite mode — Home is worth hearing, not
             // an interruption (see UxDecision.LIVE_REGION_POLITE).
             liveRegion = if (UxDecision.homeLiveRegionPolite() == UxDecision.LIVE_REGION_ASSERTIVE

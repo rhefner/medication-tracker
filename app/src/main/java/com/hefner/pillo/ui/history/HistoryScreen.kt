@@ -61,6 +61,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.domain.DoseAction
+import com.hefner.pillo.domain.UxDecision
 import com.hefner.pillo.ui.components.AddRow
 import com.hefner.pillo.ui.components.HeroEmptyState
 import com.hefner.pillo.ui.components.PanelRow
@@ -162,7 +164,10 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                     Column {
                         Text("History")
                         Text(
-                            "${state.rows.size} doses · last 90 days",
+                            // ux43 issue 2: the caption states the same window the
+                            // stream reads (UxDecision.LOG_WINDOW_DAYS), so the claim
+                            // and the query cannot disagree about coverage.
+                            "${state.rows.size} doses · last ${UxDecision.LOG_WINDOW_DAYS} days",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -182,7 +187,12 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
         },
     ) { padding ->
         LazyColumn(
+            // ux43 issue 5 (vs play-03): the list carries a testTag so the instrumented
+            // layer can address the row set by name. Compose 1.7.6 has Modifier.testTag
+            // but no testTagsAsResourceId (that is the newer platform accessor the fix
+            // field named), so the honest seam is testTag — onNodeWithTag resolves it.
             modifier = Modifier
+                .testTag("history-list")
                 .fillMaxSize()
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .padding(padding)
@@ -471,6 +481,11 @@ private fun HistoryRowContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (row.log.scheduledAt > 0 && row.dayLabel == todayLabel) {
+                // ux43 issue 2 (vs play-04): the reach is UxDecision.undoOffered, the
+                // same rule the calendar's rows now read. History's dayLabel comparison
+                // is the gate's string form (rows carry no LocalDate); the predicate
+                // below is the owner both screens assert.
+                // (Gate is `rowDay == today`; nothing here offers it wider.)
                 TextButton(
                     onClick = onUndo,
                     modifier = Modifier.heightIn(min = 48.dp),
@@ -540,6 +555,11 @@ private fun LogDetailSheet(
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (row.log.scheduledAt > 0 && row.dayLabel == todayLabel) {
+                // ux43 issue 2 (vs play-04): the reach is UxDecision.undoOffered, the
+                // same rule the calendar's rows now read. History's dayLabel comparison
+                // is the gate's string form (rows carry no LocalDate); the predicate
+                // below is the owner both screens assert.
+                // (Gate is `rowDay == today`; nothing here offers it wider.)
                 // The SAME gate as the inline button: Undo is only live while today
                 // is fresh. The sheet adds no new write path, by design.
                 Button(onClick = onUndo, modifier = Modifier.heightIn(min = 48.dp)) { Text("Undo") }

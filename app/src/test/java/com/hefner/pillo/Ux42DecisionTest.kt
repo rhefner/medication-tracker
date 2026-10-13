@@ -106,9 +106,14 @@ class Ux42DecisionTest {
         // (value, changed): null previous = "reader arrived", must speak; same value
         // again = must stay quiet. That is the whole legitimacy argument for a 30s
         // cadence on a screen that is always being recomposed.
+        // ux43 issue 0 (vs play-02): `changed` IS the rule now (`current != previous`),
+        // so the first read legitimately flags a change and no caller-side OR is needed
+        // to make an arriving reader hear anything. ux42 asserted the opposite of that —
+        // "first read never flags a change" — and both consumers paid for it by folding
+        // the null case back in, which republished the sentence on every tick.
         val (first, firstChanged) = UxDecision.announceOn<String?>(null, "Due 5 min ago")
         assertEquals("Due 5 min ago", first)
-        assertFalse("first read never flags a change", firstChanged)
+        assertTrue("a reader who arrives must be told what the surface says", firstChanged)
         val (_, sameChanged) = UxDecision.announceOn(first, "Due 5 min ago")
         assertFalse(sameChanged)
         val (moved, movedChanged) = UxDecision.announceOn(first, "Due 6 min ago")

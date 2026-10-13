@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.contentDescription
@@ -56,6 +57,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.domain.DoseAction
+import com.hefner.pillo.domain.UxDecision
+import com.hefner.pillo.ui.theme.BrandHeatLabels
+import com.hefner.pillo.ui.theme.BrandHeatRamp
+import com.hefner.pillo.ui.theme.brandHeatInk
+import com.hefner.pillo.ui.theme.brandHeatInkOn
+import com.hefner.pillo.ui.theme.heatStep
 import com.hefner.pillo.domain.Schedule
 import com.hefner.pillo.domain.ScheduleType
 import java.time.ZonedDateTime
@@ -149,7 +156,12 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
         },
     ) { padding ->
         LazyColumn(
+            // ux43 issue 5 (vs play-03): the list carries a testTag so the instrumented
+            // layer can address the row set by name. Compose 1.7.6 has Modifier.testTag
+            // but no testTagsAsResourceId (that is the newer platform accessor the fix
+            // field named), so the honest seam is testTag — onNodeWithTag resolves it.
             modifier = Modifier
+                .testTag("calendar-list")
                 .fillMaxSize()
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .padding(padding)
@@ -229,13 +241,14 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                                     // from a back-dose is not "covered as scheduled";
                                     // the cell says so with the same word the row uses.
                                     val dayBackfilled = day?.slots?.any { it.backfilled } == true
-                                    val heatAlpha = when {
-                                        !drawingHeat || day == null || day.total == 0 -> 0f
-                                        ratio >= 1f -> 1f
-                                        ratio > 0.99f -> 0.75f
-                                        ratio >= 0.5f -> 0.45f
-                                        else -> 0.15f
-                                    }
+                                    // ux43 issue 1 (vs play-04): the RAMP is brand-owned
+                                    // now (BrandHeatRamp / heatStep), the way ux42 moved
+                                    // the SELECTION rung. Four literals here were the same
+                                    // grammar half-owned; play-04's point is that the
+                                    // intensity encoding IS the data.
+                                    val heatAlpha =
+                                        if (!drawingHeat || day == null || day.total == 0) 0f
+                                        else heatStep(day.taken, day.total)
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
@@ -325,8 +338,12 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                                                         day.date.dayOfMonth.toString(),
                                                         fontSize = 13.sp,
                                                         fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                                                        color = if (heatAlpha >= 0.75f) {
-                                                            Color.White
+                                                        // ux43 issue 1: the ink switch is
+                                                        // one brand predicate (the poster's
+                                                        // own ink, not an ad-hoc literal),
+                                                        // not a threshold the screen owns.
+                                                        color = if (brandHeatInkOn(heatAlpha)) {
+                                                            brandHeatInk()
                                                         } else {
                                                             MaterialTheme.colorScheme.onSurface
                                                         },
@@ -367,21 +384,25 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            listOf("0%" to 0.15f, "50%" to 0.45f, "99%" to 0.75f, "100%" to 1f)
-                                .forEach { (label, alpha) ->
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 6.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(8.dp)
-                                                .background(heatBlue.copy(alpha = alpha), CircleShape),
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
+                            // ux43 issue 1 (vs play-04): the legend reads the brand's
+                            // ramp (BrandHeatRamp) instead of restating the same four
+                            // alphas as string pairs. One owned ladder, three readings
+                            // (cell, legend, ink) — no screen-local when.
+                            BrandHeatLabels.forEachIndexed { i, label ->
+                                val alpha = BrandHeatRamp[i + 1]
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .background(heatBlue.copy(alpha = alpha), CircleShape),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
+                            }
                         }
                     }
                 }
@@ -453,6 +474,15 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                                     // slots can't be pre-logged (ux37 issue 6 keeps that guard
                                     // intact — the honest past entry lives in History).
                                     actionsEnabled = state.selected == state.today,
+                                    // ux43 issue 2 (vs play-04): Take/Skip stayed
+                                    // today-only; UNDO did not. Now one rule, read from
+                                    // UxDecision.undoOffered like Home's and History's
+                                    // gates already implement it: the calendar cannot
+                                    // offer a silent destructive write on a row three
+                                    // months old next to the very chip that says why
+                                    // that age is dishonest.
+                                    undoEnabled = state.selected != null &&
+                                        UxDecision.undoOffered(state.selected!!, state.today),
                                     onTake = { viewModel.setSlot(slot.med, slot.slotMillis, DoseAction.TAKEN) },
                                     onSkip = { viewModel.setSlot(slot.med, slot.slotMillis, DoseAction.SKIPPED) },
                                     onUndo = { viewModel.undo(slot.med.id, slot.slotMillis) },
@@ -533,6 +563,7 @@ private fun SlotRowContent(
     slot: CalSlot,
     clock24h: Boolean,
     actionsEnabled: Boolean,
+    undoEnabled: Boolean,
     onTake: () -> Unit,
     onSkip: () -> Unit,
     onUndo: () -> Unit,
@@ -579,7 +610,9 @@ private fun SlotRowContent(
                     }
                 }
                 SlotStatus.TAKEN, SlotStatus.LATE, SlotStatus.SKIPPED -> {
-                    TextButton(onClick = onUndo) { Text("Undo") }
+                    if (undoEnabled) {
+                        TextButton(onClick = onUndo) { Text("Undo") }
+                    }
                 }
             }
     }

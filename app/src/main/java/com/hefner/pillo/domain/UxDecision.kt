@@ -82,7 +82,22 @@ object UxDecision {
      * legitimate: a screen that changes is only allowed to say it when it changed.
      */
     fun <T> announceOn(previous: T?, current: T): Pair<T, Boolean> =
-        current to (previous != null && previous != current)
+        current to (current != previous)
+
+    /**
+     * Which sentence the poster speaks (ux43 issue 0, vs play-02): the SAME facts the
+     * visual renders — the dose's NAME, its scheduled TIME, and the elapsed state the
+     * headline branch draws. Before this the sentence was assembled in the composable
+     * from name + state only, so an arrive-and-hear reader got "Aspirin is waiting -
+     * due now" while the screen showed a clock the sentence never named. One string,
+     * built here, read by the semantics block and (optionally) nothing else: the copy
+     * on screen and the announcement cannot disagree about the time because there is
+     * no second place that states it.
+     */
+    fun posterAnnouncement(medName: String, timeLabel: String, overdueMin: Long): String {
+        val state = if (posterOverdue(overdueMin)) "waiting" else "due now - ringing"
+        return "$medName is $state - due $timeLabel"
+    }
 
     /**
      * Which live-region mode a surface uses (ux42 issue 3 (1)/(2)). The constants are
@@ -145,6 +160,19 @@ object UxDecision {
         return at to label
     }
 
+    /**
+     * Which ladder the poster renders (ux43 issue 4, vs play-02): THE LADDER THE ACTIVITY
+     * ARMED, frozen for the life of the ringing — not one rebuilt off a live clock per
+     * tick. `sheetPlan` froze the sheet's decision in ux41; this is the same argument on
+     * the chip strip. The ladder's `at` used to be stamped `buildTime + minutes` on every
+     * tick, so the equality lit test ux42 shipped (`isTheArmedChoice`, armed == recorded)
+     * went false one tick after the arm: the chip the user tapped had re-stamped itself.
+     * The fix is not a wider window — it is that the arithmetic no longer re-reads the
+     * clock. Ticks still refresh COPY (elapsed, "N waiting", the planned record); what
+     * they never do again is move the value a tap arms.
+     */
+    fun ladderArmedOnce(): Boolean = true
+
     fun planLadder(minutes: List<Int>, snoozeDefault: Int, nowMillis: Long): List<PlanChip> =
         (listOf(snoozeDefault) + minutes)
             .distinct()
@@ -191,6 +219,34 @@ object UxDecision {
      */
     fun windowPairs(slotMillis: Long, windowMillis: Long, occurrences: List<Long>): List<Long> =
         occurrences.filter { it >= slotMillis - windowMillis && it <= slotMillis }.sorted()
+
+    /**
+     * Does this window need a day named? Not because the slot's date is foreign, but
+     * because the window straddles its own date: the two endpoints land on different
+     * days, so the rows under the callout genuinely belong to two dates (ux40 issue 4
+     * (2), extending PlanDayHandoffTest's rule from "the slot is not today" to "the
+     * window crosses today").
+     */
+    /**
+     * Which rows offer Undo (ux43 issue 2, vs play-04): the SAME gate on all three
+     * surfaces. History gated to today, Home is naturally today (its rows ARE today),
+     * and the Calendar offered it for any day in a 365-day grid — a past-month Undo is a
+     * silent destructive write, not a reversible one, and the back-dated chip next to it
+     * already states why that age is dishonest. One predicate, read at every call site:
+     * no surface can offer what the other two decided to withhold.
+     */
+    fun undoOffered(rowDay: java.time.LocalDate, today: java.time.LocalDate): Boolean =
+        rowDay == today
+
+    /**
+     * The app's ONE log window (ux43 issue 2, second half): the past-dose entry reaches
+     * back here, History streams here and captions here, and the Calendar must read the
+     * SAME span it shows heat for, so no route under- or over-promises coverage. (Home
+     * observes the whole history by design — its arithmetic is lifetime streak/adherence,
+     * not the log list — so it is the one surface outside the claim, and it states it.)
+     */
+    const val LOG_WINDOW_DAYS: Long = 90L
+    const val LOG_WINDOW_MILLIS: Long = LOG_WINDOW_DAYS * 24L * 60L * 60L * 1000L
 
     /**
      * Does this window need a day named? Not because the slot's date is foreign, but

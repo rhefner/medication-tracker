@@ -8,6 +8,7 @@ import com.hefner.pillo.data.Repository
 import com.hefner.pillo.ui.settings.SettingsViewModel
 import com.hefner.pillo.domain.Adherence
 import com.hefner.pillo.domain.DoseAction
+import com.hefner.pillo.domain.UxDecision
 import com.hefner.pillo.domain.DayAdherence
 import com.hefner.pillo.domain.DoseLog
 import com.hefner.pillo.ui.util.TimeFmt
@@ -169,9 +170,12 @@ class HistoryViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // 90-day rolling window (iter18 R2): bounds the streamed log set; re-filters per
-    // emission stay cheap. Adherence window (30d) is fully covered.
-    private val historyWindowSince: Long = System.currentTimeMillis() - 90L * 24 * 60 * 60 * 1000
+    // ux43 issue 2 (vs play-04): the log window is ONE number now (UxDecision.LOG_WINDOW_*),
+    // read by the past-dose sheet's reach, the calendar's heat and this caption's claim —
+    // 90 days was three literals for one log. Bounds the streamed log set; adherence's 30d
+    // window stays fully covered.
+    private val historyWindowSince: Long =
+        System.currentTimeMillis() - UxDecision.LOG_WINDOW_MILLIS
 
     val state: StateFlow<HistoryState> = combine(
         container.repository.observeAllMeds(),

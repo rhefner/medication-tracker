@@ -12,9 +12,13 @@ android {
     defaultConfig {
         applicationId = "com.hefner.pillo"
         minSdk = 26
+        // iter43: the instrumented layer (androidTest) needs the AndroidX runner
+        // declared. It lands in the androidTest/apk-metadata path only; the unit-test
+        // configuration (testDebugUnitTest) is untouched.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 35
-        versionCode = 47
-        versionName = "1.46.0-ux42"
+        versionCode = 48
+        versionName = "1.47.0-ux43"
     }
 
     buildTypes {
@@ -79,4 +83,17 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+
+    // iter43 CLOSING PASS (review structural add): the instrumented layer the announcement
+    // and dialog lenses could not be closed by assertion-only. Scoped to the androidTest
+    // configuration ONLY, so the unit classpath (testDebugUnitTest) resolves exactly as at
+    // ux42 — no new deps leak into the JVM suite.
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
+    // Explicit versions: the Compose BOM does not contribute these coordinates' versions
+    // (the BOM's own set is ui/foundation/material), so leaving them to the platform
+    // resolves to an empty version string. 1.7.6 is the platform Compose already ships.
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4:1.7.6")
+    androidTestImplementation("androidx.compose.ui:ui-test:1.7.6")
+    debugImplementation("androidx.compose.ui:ui-test-manifest:1.7.6")
 }

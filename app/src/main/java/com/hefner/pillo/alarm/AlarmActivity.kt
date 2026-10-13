@@ -98,6 +98,7 @@ import com.hefner.pillo.domain.Medication
 import com.hefner.pillo.domain.UxDecision
 import com.hefner.pillo.ui.util.MedIcons
 import com.hefner.pillo.ui.theme.PilloTheme
+import com.hefner.pillo.ui.theme.brandPosterInkMuted
 import com.hefner.pillo.ui.theme.pilloBrand
 import com.hefner.pillo.ui.theme.panel
 import com.hefner.pillo.ui.util.TimeFmt
@@ -304,20 +305,22 @@ class AlarmActivity : ComponentActivity() {
         tickerRunnable = Runnable {
             if (isResolved) return@Runnable
             ticker += 1
-            // ux40 issue 0 (1): one decision per tick. The ladder and the honest "N
-            // waiting" count are recomputed together off the SAME clock reading, so the
-            // value a chip prints and the value it arms can no longer disagree — the
-            // old bug was that only the count was refreshed and the chips re-derived
-            // their epochs from a live clock inside the composition.
-            planChips = UxDecision.planLadder(SettingsStore.SNOOZE_OPTIONS, snoozeDefault, System.currentTimeMillis())
-            // The tick refreshes both the elapsed clock and the honest "N waiting"
+            // ux43 issue 4 (vs play-02): the tick refreshes COPY only — elapsed line,
+            // headline branch, the honest "N waiting" count, and the scheduler's planned
+            // record. The LADDER is built once per ringing session (see below) because
+            // ux42's lit test is an equality against the epoch that was armed, and a
+            // ladder rebuilt off `currentTimeMillis()` re-stamps every chip's `at` one
+            // tick after the tap — so the chip the user answered silently read unlit.
+            // play-02's rule, restated: the poster may age its language, it may not age
+            // its own answer. (ux40's "one decision per tick" note described the old
+            // drift; the seam moved exactly as ux41 moved sheetPlan's.)
+            // The tick refreshes the elapsed clock and the honest "N waiting"
             // count (a user may have resolved something from a notification).
             lifecycleScope.launch { refreshWindow() }
             tickerHandler.postDelayed(tickerRunnable!!, TICK_EVERY_MILLIS)
         }
         tickerHandler.postDelayed(tickerRunnable!!, TICK_EVERY_MILLIS)
-        // ux40 issue 0 (1): arm the first ladder immediately so a poster that has not
-        // had a tick yet still shows a frozen decision rather than a live-derived one.
+        // ux43 issue 4: the ONE ladder build per ringing session, off one clock reading.
         planChips = UxDecision.planLadder(SettingsStore.SNOOZE_OPTIONS, snoozeDefault, System.currentTimeMillis())
     }
 
@@ -793,16 +796,27 @@ private fun AlarmScreen(
     // actually moves. `remember` keyed on nothing: the first frame states the current
     // sentence once (a reader who arrives must know what the poster says), and after
     // that only a changed minute reaches them.
-    val announceSentence = "${med?.name ?: "Your dose"} is " +
-        (if (UxDecision.posterOverdue(overdueMin)) "waiting - $dueLabel" else "due now - ringing")
+    // ux43 issue 0 (vs play-02): the sentence is UxDecision's now, and it names the
+    // SCHEDULED TIME the poster also renders. Before this an arrive-and-hear reader got
+    // "Aspirin is waiting - Due 5 min ago" while the screen showed a 30sp clock the
+    // sentence never spoke; the visual and the announcement disagreed about what the
+    // poster was showing. One function, both surfaces' copy.
+    val announceSentence = UxDecision.posterAnnouncement(
+        medName = med?.name ?: "Your dose",
+        timeLabel = time,
+        overdueMin = overdueMin,
+    )
     // UxDecision.announceOn's rule as composed: rewrite the sentence only when it moved,
     // so a recomposition that changes nothing stays silent and the frame that crosses
     // into "5 min ago" is the one that speaks.
     val announced = remember { mutableStateOf<Pair<String?, Boolean>?>(null) }
     val nextAnnounce = UxDecision.announceOn(announced.value?.first, announceSentence)
+    // ux43 issue 0: the caller publishes on `second` ALONE. ux42's rule could not flag
+    // the first read (previous != null was baked into `changed`), so both consumers had
+    // to fold the null case back in with an OR; here `current != previous` is the whole
+    // rule, a reader who arrives is legitimately told, and an equal read stays silent.
     if (nextAnnounce.second) announced.value = nextAnnounce
-    else if (announced.value?.first != nextAnnounce.first) announced.value = nextAnnounce
-    val announceText = nextAnnounce.first
+    val announceText = announced.value?.first ?: nextAnnounce.first
     // ux33 F2 (vs play-02): poster treatment — full-bleed royal-blue gradient,
     // huge UPPERCASE headline with one yellow-emphasis word, pale circular speaker
     // chip, and a rounded (24dp) off-white action dock. These colors are
@@ -832,7 +846,13 @@ private fun AlarmScreen(
     // changed is that there is no longer a literal per call site to drift apart.
     val posterDim = Color(0xFFE3E9FB)
     val posterWash = Color.White.copy(alpha = 0.16f)
-    val posterMute = posterInk.copy(alpha = 0.8f)
+    // ux43 issue 3 (vs play-02): the muted poster ink is the brand's token now, not an
+    // alpha. White-at-0.8 measured BELOW plain white over the same colour, so the rung
+    // that led the label's icon was quietly the least legible thing on the poster.
+    // ux43 issue 3 (vs play-02): the muted rung is the poster's own ink now. The old
+    // white-at-0.8 measured BELOW plain white over the same colour, so the least legible
+    // ink on the poster was the one that led the label's icon.
+    val posterMute = brandPosterInkMuted()
     val posterOnInk = dockInk
     val headline = if (overdueMin >= 1) "YOUR DOSE IS " to "WAITING" else "TIME TO TAKE YOUR " to "MEDS"
 
