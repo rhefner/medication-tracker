@@ -147,7 +147,7 @@ Review source: `docs/iter37-review.json` — 6 issues (3 high / 3 med). All 6 sh
   StockLogic 6, Ux37Domain 6). The 45 pre-existing tests are all still present and
   green.
 - APK: `app/build/outputs/apk/debug/app-debug.apk`, 20,059,612 bytes,
-  sha256 `ec22dacf1ca11a01e86b606da61bf80bc1f6f8588c42ffbe3bba675304811e9f`,
+  sha256 `516a93f03e0069165c384f3f719cf809e7b8fae1dffa964279e3a4b642add492`,
   `versionName="1.41.0-ux37"`, `versionCode=42`.
 - Grep audits: `RowGroupPanel` consumers 1 file → 5 screens (Home 2, History 1,
   Calendar 1, Settings 1, Meds 2 via shared file); `FloatingActionButton` in
