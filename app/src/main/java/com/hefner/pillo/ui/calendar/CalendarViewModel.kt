@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.hefner.pillo.PilloApp
+import com.hefner.pillo.data.Repository
 import com.hefner.pillo.domain.DoseAction
 import com.hefner.pillo.domain.Medication
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -208,10 +209,10 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
 
     fun undo(medId: Long, slotMillis: Long) {
         viewModelScope.launch {
-            val reverted = container.repository.undoDose(medId, slotMillis)
-            _snack.emit(
-                Snack(if (reverted) "Entry reverted — stock restored" else "Nothing to undo"),
-            )
+            // ux42 issue 1 (vs play-04): one vocabulary — the write's outcome owns the
+            // sentence, including whether this row's stock effect is reversible.
+            val outcome = container.repository.undoDose(medId, slotMillis)
+            _snack.emit(Snack(Repository.undoOutcomeText(outcome)))
         }
     }
 }

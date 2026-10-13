@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import com.hefner.pillo.alarm.AlarmNotifier
 import com.hefner.pillo.alarm.AlarmScheduler
 import com.hefner.pillo.domain.DoseAction
+import com.hefner.pillo.domain.LogKinds
 import com.hefner.pillo.domain.UxDecision
 import com.hefner.pillo.domain.DoseLog
 import com.hefner.pillo.domain.Medication
@@ -162,23 +163,63 @@ class Repository(
      * Returns true only when a log row was actually deleted; false = nothing to undo.
      * A successful undo refreshes the next-dose widget so it stops showing the
      * undone slot.
+     *
+     * ux42 issue 1 (vs play-04) — the back-dated rule, decided once HERE: a manual row
+     * is a late MEMORIZATION of a dose taken days ago, not this app's stock movement.
+     * The row's stock effect is deliberately permanent, so undo must not reverse it:
+     * restoring `ceil(units)` for a row that was never the reason stock moved is what
+     * made the toast say "stock restored" about a day that already spent its decrement.
+     * What undoing such a row claims is "the log is gone" (the streak/day marker reverts),
+     * never the bottle. Scheduled/PRN rows move stock on write, so they reverse on undo.
      */
-    suspend fun undoDose(medId: Long, slotMillis: Long): Boolean {
-        if (slotMillis < 0) return false
-        val undone = db.withTransaction {
-            val log = dao.findLog(medId, slotMillis) ?: return@withTransaction false
+    suspend fun undoDose(medId: Long, slotMillis: Long): UndoOutcome {
+        if (slotMillis < 0) return UndoOutcome(UndoOutcome.NOTHING, null)
+        val result = db.withTransaction {
+            val log = dao.findLog(medId, slotMillis) ?: return@withTransaction null
             dao.deleteLogFor(medId, slotMillis)
-            if (log.action == DoseAction.TAKEN.name) {
+            if (log.action == DoseAction.TAKEN.name &&
+                !LogKinds.isBackdated(log.scheduledAt, log.actionAt, log.prn)
+            ) {
                 val med = dao.getMed(medId)
                 if (med != null && med.stockTrackingEnabled) {
                     val restore = ceil(StockLogic.parseDoseUnits(med.amount)).toInt().coerceAtLeast(1)
                     dao.updateStock(medId, med.stockCount + restore)
                 }
             }
-            true
+            // ux42 issue 1 (vs play-04): report the row's KIND alongside the outcome so
+            // every surface's sentence is decided at the write, not in UI prose. A
+            // manual (back-dated) row keeps its stock effect permanently by the rule
+            // above, so its undo must not claim the bottle moved.
+            // `manual` is derived from the row's own timestamps (v2 has no column), so
+            // the derived flag is the same decision isBackdated makes above; naming it
+            // here keeps the sentence tied to the row rather than the UI.
+            UndoOutcome(UndoOutcome.REVERTED, LogKinds.isBackdated(log.scheduledAt, log.actionAt, log.prn))
+        } ?: return UndoOutcome(UndoOutcome.NOTHING, null)
+        refreshNextDoseWidgets(context)
+        return result
+    }
+
+    companion object {
+        /** Undo outcomes with the row kind attached (ux42 issue 1). */
+        data class UndoOutcome(val state: Int, val manualRow: Boolean?) {
+            companion object {
+                const val NOTHING = 0
+                const val REVERTED = 1
+            }
         }
-        if (undone) refreshNextDoseWidgets(context)
-        return undone
+
+        /**
+         * The app's ONE undo sentence (ux42 issue 1, vs play-04). The row kind decides
+         * whether the stock claim is part of it: a manual (back-dated) row's decrement was
+         * spent days ago and stays spent, so saying "stock restored" about that row is the
+         * loop's own lie-shape — the word must not appear next to a row that was never the
+         * reason the bottle moved. Every surface calls this instead of composing prose.
+         */
+        fun undoOutcomeText(outcome: UndoOutcome): String = when {
+            outcome.state != UndoOutcome.REVERTED -> "Nothing to undo"
+            outcome.manualRow == true -> "Entry reverted - stock is unchanged (that take was logged after the day)"
+            else -> "Entry reverted - stock restored"
+        }
     }
 
     /**

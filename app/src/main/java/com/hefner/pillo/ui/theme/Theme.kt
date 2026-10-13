@@ -176,6 +176,19 @@ data class PilloBrand(
     /** Dark end of the dark-theme hero wash (deep navy -> [navy]). */
     val deepNavy: Color,
     /**
+     * ux42 issue 4 (vs play-02): the poster's own two-stop ramp, owned by the brand
+     * instead of derived on-screen from [navy]. play-02's poster is legible BECAUSE
+     * its gradient climbs the blue ramp while you read it; ours painted navy-to-blue
+     * across a short alpha span, so in dark the whole poster read as flat navy and
+     * the urgency that IS the screen was hidden. Dark's [posterRampBottom] therefore
+     * climbs ABOVE [navy] rather than starting from it. The poster reads this pair
+     * directly (`AlarmActivity`'s `posterTop`/`posterBottom`) and nothing else does —
+     * this is the screen's most legible moment, not an everyday surface token.
+     */
+    val posterRampTop: Color = blue,
+    /** Bright end of the poster ramp (the bottom stop in a vertical top->bottom paint). */
+    val posterRampBottom: Color = blue,
+    /**
      * Which scheme the ramp resolves to. Resolved from the theme's own
      * themeMode (see [PilloTheme]), so consumers branch on THIS and never on
      * `isSystemInDarkTheme()`.
@@ -200,6 +213,17 @@ data class PilloBrand(
      * and both instances' wash resolution — no longer prose pinned to the wrong file.
      */
     val selectionWashAlpha: Float = 1f,
+    /**
+     * ux42 issue 0 (vs play-04): the SELECTION rung for a COLOUR-INTENSITY surface.
+     *
+     * play-03 and play-04 describe two different grammars and both are legitimate:
+     * selection inside a white card is one wash (see [selectionWashAlpha]), selection
+     * on a heat grid is a day you can see through. The 0.16f wash is invisible behind
+     * a heat circle, so the calendar's selected day owns this documented second rung
+     * (`BrandHeatSelectionAlpha`) and reads it through [brandHeatSelection] — the same
+     * brand-relative pattern, a different number, named instead of hand-written.
+     */
+    val heatSelectionAlpha: Float = 1f,
 )
 
 /**
@@ -208,6 +232,16 @@ data class PilloBrand(
  * val-level otherwise: only the brand accessors (`pilloBrand()` / `pilloHairline()`)
  * reach screens, and this keeps the two-rung guarantee testable rather than a comment.
  */
+/**
+ * ux42 issue 4 (vs play-02): dark's poster stops, named here because they are brand
+ * rungs rather than chrome. [DarkPosterRampTop] is one step above the canvas navy
+ * (DarkBrandBackground = 0B1B3F) so the gradient's first stop is distinguishable from
+ * the background it sits on; [DarkPosterRampBottom] is dark's own bright blue rung.
+ * Light resolves these to its `navy`/`blue` pair, so only dark changes (see DarkBrand).
+ */
+private val DarkPosterRampTop = Color(0xFF16326F)
+private val DarkPosterRampBottom = Color(0xFF6E93FF)
+
 internal val LightBrand = PilloBrand(
     navy = LightBrandNavy,
     blue = LightBrandBlue,
@@ -217,6 +251,11 @@ internal val LightBrand = PilloBrand(
     yellowOnSurface = BrandYellowOnSurfaceLight,
     // ux40 issue 3 (1): light has no separate ink rung — it IS `blue` (see above).
     blueOnSurface = LightBrandBlue,
+    // ux42 issue 4: light's navy->blue pair is already a visible climb, so it keeps
+    // the two rungs it shipped with — the new tokens resolve to the same values.
+    posterRampTop = LightBrandNavy,
+    posterRampBottom = LightBrandBlue,
+    heatSelectionAlpha = BrandHeatSelectionAlpha,
     isDark = false,
     selectionWashAlpha = BrandSelectionWashAlpha,
 )
@@ -232,19 +271,38 @@ internal val DarkBrand = PilloBrand(
     deepNavy = Color(0xFF0B1B3F),
     yellowOnSurface = BrandYellowOnSurfaceDark,
     blueOnSurface = DarkBrandBlueInk,
+    // ux42 issue 4 (vs play-02): dark's poster used to paint navy->blue, and since
+    // dark's navy IS this scheme's canvas (0B1B3F), the gradient's first stop was the
+    // background — the poster read flat. The ramp now starts on a legible navy step
+    // ABOVE the canvas and climbs to dark's bright blue, so the screen visibly rises
+    // as you read it. One brand change; poster code reads the pair and changes nothing.
+    posterRampTop = DarkPosterRampTop,
+    posterRampBottom = DarkPosterRampBottom,
+    heatSelectionAlpha = BrandHeatSelectionAlpha,
     isDark = true,
     selectionWashAlpha = BrandSelectionWashAlpha,
 )
 
 /**
  * ux40 issue 3 (3) (vs play-03): ONE selection-wash alpha, brand-relative. This is the
- * number; the four consumers (nav pill, MedEdit's selected preset row, Home's DUE wash,
- * Calendar's selected day) read `brandSelectionWash()` so no single screen gets to keep
- * an opinion about what selection looks like. It replaced 0.22 (nav) / 0.12 (preset) /
- * 0.10 (DUE) / 0.55 (calendar) with one value, chosen at the lightest of the four so the
- * wash never overpowers the ink it sits behind.
+ * number for SELECTION INSIDE A CARD. The consumer count it once claimed was wrong:
+ * the nav pill (PilloMainActivity), MedEdit's selected preset row, Home's DUE/stepped-
+ * away wash and Home's Undo-revealed chip read `brandSelectionWash()` — four sites on
+ * one number. The calendar's selected day is NOT one of them (ux42 issue 0, vs play-04):
+ * it is an intensity surface where a 0.16f wash disappears behind the heat circle, so it
+ * owns the documented second rung below instead of a hand-written alpha.
  */
 const val BrandSelectionWashAlpha: Float = 0.16f
+
+/**
+ * ux42 issue 0 (vs play-04): the calendar's SELECTED-DAY rung, named. 0.55f was live at
+ * CalendarScreen's grid site since ux37 while the brand file only ever knew 0.16f — the
+ * loop's own comment claimed one number with four consumers while a fifth alpha lived
+ * unowned in a screen. Both grammars are legitimate (play-03's one wash inside a card;
+ * play-04's selection you see through on a heat grid); what is not legitimate is an
+ * unowned literal, so the number moves into the brand and the screen reads it.
+ */
+const val BrandHeatSelectionAlpha: Float = 0.55f
 
 /**
  * The app's one selection wash — brand blue (the legible ink rung, so it reads on a
@@ -256,6 +314,15 @@ const val BrandSelectionWashAlpha: Float = 0.16f
 @Composable
 fun brandSelectionWash(): Color =
     pilloBrand().blueOnSurface.copy(alpha = pilloBrand().selectionWashAlpha)
+
+/**
+ * ux42 issue 0 (vs play-04): the calendar's selected-day fill, brand-relative the same
+ * way [brandSelectionWash] is: the legible ink rung resolved through `isDark`, then the
+ * heat-surface alpha. CalendarScreen reads THIS and no longer hand-writes an alpha.
+ */
+@Composable
+fun brandHeatSelection(): Color =
+    pilloBrand().blueOnSurface.copy(alpha = pilloBrand().heatSelectionAlpha)
 
 /**
  * ux35 F1 (vs play-03/04/06): the app's shape language was the stock M3 default

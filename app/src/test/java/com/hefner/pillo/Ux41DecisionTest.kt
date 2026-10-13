@@ -1,6 +1,7 @@
 package com.hefner.pillo
 
 import com.hefner.pillo.domain.UxDecision
+import com.hefner.pillo.ui.theme.BrandHeatSelectionAlpha
 import com.hefner.pillo.ui.theme.BrandSelectionWashAlpha
 import com.hefner.pillo.ui.theme.DarkBrand
 import com.hefner.pillo.ui.theme.LightBrand
@@ -94,14 +95,30 @@ class Ux41DecisionTest {
 
     // ── ux41 issue 3 (vs play-03): brand guarantees, asserted not commented ─
 
+    /**
+     * ux42 issue 0 (vs play-03/04): the wash claim, stated honestly. Selection INSIDE A
+     * CARD is one wash read by exactly three consumer sites — the nav pill, MedEdit's
+     * selected preset row, and Home's DUE/stepped-away wash (+ the same wash the Undo-
+     * revealed chip wears). The calendar's selected day is NOT one of them: it is an
+     * intensity grid where 0.16f vanishes behind the heat circle, so it owns the named
+     * second rung (BrandHeatSelectionAlpha) and CalendarScreen reads brandHeatSelection().
+     * Before ux42 this comment claimed four consumers of one number while a fifth alpha
+     * (0.55f) lived unowned in CalendarScreen — the same class of bug ux41 deleted the
+     * sheet's live-derived epoch for. Both rungs are brand values, both schemes resolve
+     * both through isDark, and no consumer site hand-writes either.
+     */
     @Test
-    fun `one selection wash alpha is shared by both schemes`() {
-        // The four consumers (nav pill, MedEdit preset row, Home DUE wash, Calendar
-        // selected day) all read brandSelectionWash(), which resolves through THIS
-        // number plus the brand's own legible-ink rung. 4 consumer sites, one value.
+    fun `selection is one wash on card surfaces and one named rung on the heat grid`() {
         assertEquals(0.16f, BrandSelectionWashAlpha, 0f)
         assertEquals(BrandSelectionWashAlpha, LightBrand.selectionWashAlpha, 0f)
         assertEquals(BrandSelectionWashAlpha, DarkBrand.selectionWashAlpha, 0f)
+        // The heat grid's selection is a documented SECOND rung, not a fifth opinion.
+        assertEquals(0.55f, BrandHeatSelectionAlpha, 0f)
+        assertEquals(BrandHeatSelectionAlpha, LightBrand.heatSelectionAlpha, 0f)
+        assertEquals(BrandHeatSelectionAlpha, DarkBrand.heatSelectionAlpha, 0f)
+        // And the two rungs are distinct on purpose: a 0.16 wash behind a 0.45/0.75/1.0
+        // heat circle is invisible, which is the decision, not an oversight.
+        assertNotEquals(BrandSelectionWashAlpha, BrandHeatSelectionAlpha, 0f)
     }
 
     /**

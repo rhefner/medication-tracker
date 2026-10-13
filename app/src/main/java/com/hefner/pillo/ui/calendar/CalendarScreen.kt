@@ -67,6 +67,7 @@ import com.hefner.pillo.ui.components.PastDoseSheet
 import com.hefner.pillo.ui.components.SkeletonPanel
 import com.hefner.pillo.ui.components.panelRow
 import com.hefner.pillo.ui.components.RowGroupPanel
+import com.hefner.pillo.ui.theme.brandHeatSelection
 import com.hefner.pillo.ui.theme.pilloBrand
 import com.hefner.pillo.ui.theme.pilloGroupGap
 import com.hefner.pillo.ui.components.SectionHeader
@@ -93,10 +94,13 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
     // colorScheme.primary onto the brand's royal blue, so adherence looks like
     // adherence in both schemes instead of green-in-dark / blue-in-light.
     val heatBlue = pilloBrand().blue
-    // ux37 issue 1 (vs play-04): the SELECTED day is the calendar's selection cue,
-    // and must be blue in both schemes. primaryContainer is green in dark, so the
-    // wash now rides the brand's legible blue at the same 0.55 alpha.
-    val brandSelection = pilloBrand().blueOnSurface.copy(alpha = 0.55f)
+    // ux37 issue 1 (vs play-04) + ux42 issue 0 (vs play-04): the SELECTED day is the
+    // calendar's selection cue and must be blue in both schemes. This is an INTENSITY
+    // surface — play-04's grid — where the app's one 0.16f card wash is invisible
+    // behind the heat circle, so it wears the brand's named heat rung (0.55f, owned by
+    // Theme.kt) rather than this screen's own number. Not a consumer of
+    // brandSelectionWash(), and that is now stated where both rungs live.
+    val brandSelection = brandHeatSelection()
     // ux38 issue 0 (vs play-07): the selected day's rows get the same destination the
     // other lists give; the sheet explains the slot (which med, which slot, what the
     // log says) instead of leaving the row as read-only text on past days.

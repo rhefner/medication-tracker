@@ -79,8 +79,13 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import com.hefner.pillo.domain.UxDecision
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -1060,6 +1065,7 @@ private fun DoseRow(
                 ) { status ->
                     DoseActionsBlock(
                         status = status,
+                        backfilled = dose.backfilled,
                         onTake = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onTake()
@@ -1095,6 +1101,7 @@ private fun DoseRow(
 @Composable
 private fun DoseActionsBlock(
     status: DoseUiStatus,
+    backfilled: Boolean,
     onTake: () -> Unit,
     onSkip: () -> Unit,
     onUndo: () -> Unit,
@@ -1169,7 +1176,17 @@ private fun DoseActionsBlock(
                         onClick = onUndo,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
-                            .semantics { contentDescription = "Undo - reverts this entry and restores stock if tracked" },
+                            // ux42 issue 1 (vs play-04): the control states whether the
+                            // stock effect is reversible. A back-filled row's decrement
+                            // was logged after the day and stays spent (Repository
+                            // .undoDose), so "restores stock" is not what this Undo does
+                            // — a reader gets the same claim as the Snackbar.
+                            .semantics {
+                                contentDescription = if (backfilled)
+                                    "Undo - reverts this entry; stock is unchanged (this take was logged after the day)"
+                                else
+                                    "Undo - reverts this entry and restores stock if tracked"
+                            },
                     ) { Text("Undo") }
                 }
                 Spacer(Modifier.width(4.dp))
@@ -1201,7 +1218,39 @@ private fun TodayProgressRing(state: HomeState) {
         animationSpec = tween(600),
         label = "todayProgress",
     )
-    Box(contentAlignment = Alignment.Center) {
+    val (ringPercent, ringTotal) = UxDecision.dayRingSemantics(taken, total)
+    // ux42 issue 3 (2) (vs play-02): the ring is the day's adherence metric and the
+    // countdown next to it is the surface's only clock, so a reader gets ONE container
+    // with a progress range and one sentence — not a Canvas that draws and a label that
+    // changes on separate focus paths. The announcement fires on a CROSSING (a value
+    // that moved), never per tick: `announceOn` is what makes the 30s cadence honest.
+    val ringSentence = if (total > 0) {
+        "$taken of $total doses taken today" +
+            (if (state.nextLabel != null) ", next alarm ${state.nextLabel}" else "")
+    } else "No doses scheduled today"
+    // Same rule as the poster (UxDecision.announceOn's shape: value + changed?): the
+    // sentence is only rewritten when the value moved, so a 30s recomposition that
+    // changes nothing stays silent and the ring's own crossing is what speaks.
+    var announcedRing by remember { mutableStateOf<Pair<String?, Boolean>?>(null) }
+    val nextRing = UxDecision.announceOn(announcedRing?.first, ringSentence)
+    if (nextRing.second) announcedRing = nextRing
+    else if (announcedRing?.first != nextRing.first) announcedRing = nextRing
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.semantics {
+            // ux42 issue 3 (2): the app's other semantics writes are all property-level
+            // (contentDescription / liveRegion / role), and this is the same shape: the
+            // shipped `progressSemantics()` helper compiles to this property assignment
+            // plus the range, so stating them together keeps the claim assertable —
+            // a reader gets 0f..100f at ringPercent, the number the arc draws.
+            set(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(ringPercent.toFloat(), 0f..100f, steps = 0))
+            contentDescription = nextRing.first
+            // ux42 issue 3 (2): same rule, opposite mode — Home is worth hearing, not
+            // an interruption (see UxDecision.LIVE_REGION_POLITE).
+            liveRegion = if (UxDecision.homeLiveRegionPolite() == UxDecision.LIVE_REGION_ASSERTIVE
+            ) LiveRegionMode.Assertive else LiveRegionMode.Polite
+        },
+    ) {
         // ux37 issue 1 (vs play-04): the day's progress ring is an adherence metric,
         // so it wears the brand's legible blue (pilloBrand().blueOnSurface) — NOT
         // colorScheme.primary, which is the green "taken" hue in dark. Green stays

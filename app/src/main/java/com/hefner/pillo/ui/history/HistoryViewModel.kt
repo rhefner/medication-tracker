@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.hefner.pillo.PilloApp
+import com.hefner.pillo.data.Repository
 import com.hefner.pillo.ui.settings.SettingsViewModel
 import com.hefner.pillo.domain.Adherence
 import com.hefner.pillo.domain.DoseAction
@@ -116,10 +117,14 @@ class HistoryViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val (written, stockAfter) =
                 container.repository.logManualPastDose(medId, slotMillis, System.currentTimeMillis())
-            val suffix = stockAfter?.let { " - $it left" } ?: ""
+            // ux42 issue 1 (vs play-04): name the effect that is PERMANENT, because the
+            // undo that follows will not reverse it. The decrement is real (the bottle
+            // says so), but it belongs to a day this app is only remembering — so the
+            // toast states it and the undo sentence states it too ("stock unchanged").
+            val suffix = if (stockAfter != null) " - that take moved your bottle to $stockAfter (undo won't restock it)" else ""
             _snack.emit(
                 Snack(
-                    if (written) "Logged for that day$suffix — not counted in the streak"
+                    if (written) "Logged for that day$suffix - not counted in the streak"
                     else "Already logged for that slot",
                 ),
             )
@@ -156,8 +161,11 @@ class HistoryViewModel(app: Application) : AndroidViewModel(app) {
     /** Undoes a dose action (scheduled or PRN — PRN rows key on their action millis). */
     fun undo(log: DoseLog) {
         viewModelScope.launch {
-            val reverted = container.repository.undoDose(log.medId, log.scheduledAt)
-            _snack.emit(Snack(if (reverted) "Entry reverted — stock restored" else "Nothing to undo"))
+            // ux42 issue 1 (vs play-04): the sentence comes from the write's own outcome
+            // (Repository.undoOutcomeText) — the row kind decides whether "stock" is
+            // part of the claim, so no surface composes its own vocabulary.
+            val outcome = container.repository.undoDose(log.medId, log.scheduledAt)
+            _snack.emit(Snack(Repository.undoOutcomeText(outcome)))
         }
     }
 

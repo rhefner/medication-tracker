@@ -30,15 +30,98 @@ object UxDecision {
      * promised drifted one tick per tick away from the value it armed.
      */
     data class PlanChip(val minutes: Int, val at: Long, val label: String) {
-        /** Is this the choice already on record? See [planSelection]. */
-        fun isSelectedAgainst(armedAt: Long): Boolean = planSelection(armedAt, this)
+        /**
+         * Was THIS the control the user armed? ux42 issue 2 (2) (vs play-02): the
+         * comparison is between two EPOCH VALUES the poster already froze — what the
+         * ladder's tick armed and what the scheduler has on record as planned — not
+         * between the epoch and the wall clock. Elapsed time changes neither side, so
+         * once lit a chip stays lit and once unlit stays unlit for the life of the
+         * plan; the ladder cannot silently change its own answer because a tick
+         * passed. Before this the poster's only selection state was
+         * `|armedAt − chip.at| <= PLAN_SELECT_TOLERANCE_MILLIS`, which compared one
+         * clock against another and so aged.
+         *
+         * It keeps the same name shape as the seam it replaces because the tests read
+         * it: [planSelection]'s window survives as the documented slack of ux40, and
+         * this is the equality its window was approximating.
+         */
+        fun isTheArmedChoice(armedAt: Long, plannedAt: Long): Boolean =
+            armedAt > 0L && plannedAt > 0L && armedAt == plannedAt
+
+        /**
+         * The same choice, read through the old window (ux40 issue 0 (3)): kept because
+         * the loop asserts what the seam used to promise, and so a future reader can
+         * see the width the equality replaced rather than trusting a comment.
+         */
+        fun isSelectedAgainst(armedAt: Long): Boolean =
+            armedAt > 0L && kotlin.math.abs(armedAt - at) <= UxDecision.PLAN_SELECT_TOLERANCE_MILLIS
     }
+
+    /**
+     * The tolerance ux40's lit test carried (one tick plus a second of rounding
+     * slack). It is no longer the selection predicate — see
+     * [PlanChip.isTheArmedChoice] — but it remains a named, asserted fact of this seam
+     * rather than something silently deleted.
+     */
+    const val PLAN_SELECT_TOLERANCE_MILLIS: Long = TICK_EVERY_MILLIS + 1_000L
+
+    /**
+     * What the poster's headline pair is right now (ux42 issue 3 (1) + (2) vs play-02):
+     * the poster's one decision over elapsed time — under a minute it is "time to take",
+     * past a minute the dose IS waiting, and the ladder's caption follows the same
+     * branch. Kept as a pure read so the announcement and the visible copy can never
+     * disagree; AlarmActivity's headline and the screen reader both call THIS.
+     */
+    fun posterOverdue(overdueMin: Long): Boolean = overdueMin >= 1L
+
+    /**
+     * The app's announcement rule (ux42 issue 3): a changing surface announces the
+     * VALUE, not the tick. `null` the first time means "nothing announced yet" — a
+     * reader arriving at the poster must be told what it says, while the same value
+     * re-read on the next tick is silent. This is what makes the 30s cadence
+     * legitimate: a screen that changes is only allowed to say it when it changed.
+     */
+    fun <T> announceOn(previous: T?, current: T): Pair<T, Boolean> =
+        current to (previous != null && previous != current)
+
+    /**
+     * Which live-region mode a surface uses (ux42 issue 3 (1)/(2)). The constants are
+     * Compose's `LiveRegionMode` ordinals (polite = 0, assertive = 1) held here so a
+     * screen never hand-writes the mode the way it must never hand-write a colour: the
+     * poster rings, so its sentence is assertive; Home's ring is worth hearing, not an
+     * interruption. Pinned by Ux42DecisionTest.
+     */
+    const val LIVE_REGION_POLITE: Int = 0
+    const val LIVE_REGION_ASSERTIVE: Int = 1
+
+    /** The poster is the assertive case (a reader is missing a ringing screen). */
+    fun posterLiveRegionAssertive(): Int = LIVE_REGION_ASSERTIVE
+
+    /** Home is the polite case (progress, never interrupting). */
+    fun homeLiveRegionPolite(): Int = LIVE_REGION_POLITE
+
+    /** Build the poster's elapsed line — the same sentence a reader hears (issue 3 (1)). */
+    fun posterDueLabel(overdueMin: Long): String = when {
+        overdueMin < 1 -> "Due now"
+        overdueMin < 60 -> "Due $overdueMin min ago"
+        else -> "Due ${overdueMin / 60} h ${overdueMin % 60} min ago"
+    }
+
+    /**
+     * What the day ring + countdown say as ONE progress claim (ux42 issue 3 (2) vs
+     * play-02): Home's ring is an adherence metric and its countdown is the only clock
+     * on the surface, so a reader gets one container with a range and one sentence, not
+     * a circle that draws and a number that changes.
+     */
+    fun dayRingSemantics(taken: Int, total: Int): Pair<Int, Int> =
+        (if (total > 0) taken * 100 / total else 0) to (if (total > 0) total else 0)
 
     /**
      * Build the poster's ladder from one clock reading. The vocabulary is unchanged:
      * default-first, distinct, sorted — the same `(listOf(snoozeDefault) +
      * SettingsStore.SNOOZE_OPTIONS)` the composable already reads.
      */
+
     /**
      * One decision per sheet render/tick (ux41 issue 0): what "Ring then" arms for the
      * (hour, minute) the user set. `at` is the verbatim arm value and `label` is the same
@@ -67,24 +150,6 @@ object UxDecision {
             .distinct()
             .sorted()
             .map { PlanChip(minutes = it, at = nowMillis + it * 60_000L, label = "$it min") }
-
-    /**
-     * One tick plus a second of rounding slack. The tolerance is now WIDER than the
-     * drift it must survive, and that is the point: the old test used one tick against a
-     * control that drifted one tick per tick, so a plan armed at t=0 read as UNSELECTED
-     * at t=40s and the re-tap silently armed a new time instead of clearing (ux40 issue
-     * 0 (3)). Never let a chip that reads as lit be a clear button the user did not ask
-     * for — the drift is documented rather than guessed.
-     */
-    const val PLAN_SELECT_TOLERANCE_MILLIS: Long = TICK_EVERY_MILLIS + 1_000L
-
-    /**
-     * Is this chip already the user's choice? Compared against the chip's OWN frozen
-     * `at` (the ladder is built once per ticker pass), so no amount of elapsed time can
-     * flip a lit chip back to unlit.
-     */
-    fun planSelection(armedAt: Long, chip: PlanChip): Boolean =
-        armedAt > 0L && kotlin.math.abs(armedAt - chip.at) <= PLAN_SELECT_TOLERANCE_MILLIS
 
     /**
      * What a tap on a LIT chip means (ux40 issue 0 (2)): it clears, and the clear is a

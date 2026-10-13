@@ -523,11 +523,16 @@ private fun LogDetailSheet(
         // consequence. Both halves get named here in the same breath, so the log's own
         // destination is the place a back-dose explains itself.
         if (row.log.manual) {
+            // ux42 issue 1 (vs play-04): the sheet states the effect AND whether the
+            // effect is reversible, in the same breath. play-04's record screen can say
+            // "Stock -2 (now 28)"; when the row is a late memory, undo says the bottle
+            // stays where it is. Both halves here, no second place to learn it.
             DetailLine(
                 "Entered later",
                 "Logged ${row.timeLabel} for ${row.dayLabel} — counted as taken, " +
                     "not in the streak. You added this from History after the day " +
-                    "passed, so nothing reminded you that day and the streak stays honest.",
+                    "passed, so nothing reminded you that day and the streak stays " +
+                    "honest. Undoing this removes the entry; the bottle stays as it is.",
             )
         }
         if (row.log.prn) DetailLine("Type", "As-needed (self-logged)")

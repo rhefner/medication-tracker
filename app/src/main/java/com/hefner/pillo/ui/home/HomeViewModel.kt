@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.hefner.pillo.PilloApp
+import com.hefner.pillo.data.Repository
 import com.hefner.pillo.domain.Adherence
 import com.hefner.pillo.domain.DayAdherence
 import com.hefner.pillo.domain.DoseAction
@@ -383,8 +384,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun undo(medId: Long, slotMillis: Long) {
         viewModelScope.launch {
-            val reverted = container.repository.undoDose(medId, slotMillis)
-            _snack.emit(Snack(if (reverted) "Entry reverted" else "Nothing to undo"))
+            // ux42 issue 1 (vs play-04): the write's outcome owns the sentence,
+            // including whether the row's stock effect is reversible. Same text the
+            // other two surfaces emit — one vocabulary for one undo.
+            val outcome = container.repository.undoDose(medId, slotMillis)
+            _snack.emit(Snack(Repository.undoOutcomeText(outcome)))
         }
     }
 

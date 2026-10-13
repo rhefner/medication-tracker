@@ -50,8 +50,11 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.TimePicker
@@ -130,6 +133,14 @@ class AlarmActivity : ComponentActivity() {
      *  the strip's single selection so one control cannot have two answers. */
     private var plannedReminderMillis by mutableStateOf(0L)
 
+    /**
+     * ux42 issue 2 (1) (vs play-02): the scheduler's own planned record, read alongside
+     * the poster. `planned_<medId>` is what survives the ladder being rebuilt, so the
+     * lit/unlit comparison has a durable anchor: the poster's frozen ladder says WHAT it
+     * would arm now, this says WHAT WAS armed — and the lit chip is where they agree.
+     */
+    private var plannedRecordMillis by mutableStateOf(0L)
+
     private val expiryHandler = Handler(Looper.getMainLooper())
     private var expiryRunnable: Runnable? = null
 
@@ -196,6 +207,12 @@ class AlarmActivity : ComponentActivity() {
             // DataStore refresh was still in flight. refresh() is cheap and idempotent.
             runCatching { container.settings.refresh() }
             med = container.repository.getMed(medId)
+            // ux42 issue 2 (2) (vs play-02): read the scheduler's planned record in on
+            // arrival so the poster's first frame can already say which rung is lit —
+            // the record outlives this activity's ladder, which starts empty.
+            plannedRecordMillis = runCatching {
+                container.scheduler.plannedReminders().firstOrNull { it.first == medId }?.second ?: 0L
+            }.getOrDefault(0L)
             val snap = container.settings.snapshot
             snoozeDefault = snap.snoozeDefaultMinutes
             autoSnoozeInCall = snap.autoSnoozeInCall
@@ -256,6 +273,11 @@ class AlarmActivity : ComponentActivity() {
                     // honest controls, and a snooze that logs is honest about logging.
                     onSnoozeNow = { minutes -> snoozeAndLog(minutes) },
                     rescheduleSlotMillis = plannedReminderMillis,
+                    // ux42 issue 2 (1) (vs play-02): the scheduler's planned record —
+                    // not a second in-memory copy. The lit rung compares it against the
+                    // ladder's frozen value, so the poster still knows which control it
+                    // armed even after the ladder has been rebuilt by a tick.
+                    plannedSlotMillis = plannedRecordMillis,
                     onViewMedications = { openDayPlan() },
                             // ux40 issue 5 (3): the speaker chip's handler. Same effect as
                             // Settings' preview (play / stop the chosen alarm sound) and
@@ -312,6 +334,17 @@ class AlarmActivity : ComponentActivity() {
         val window = unresolvedSlotsToday()
         unresolvedWindow = window
         unresolvedSlots = window.size
+        // ux42 issue 2 (2) (vs play-02): the poster's lit rung reads the scheduler's
+        // planned record, so the ticker keeps it honest — a decision made from a
+        // notification between ticks must not leave the ladder lit for a plan that no
+        // longer exists. It is a read of prefs, not an alarm or a clock.
+        runCatching {
+            val container = PilloApp.get()?.container
+            if (container != null) {
+                plannedRecordMillis = container.scheduler.plannedReminders()
+                    .firstOrNull { it.first == medId }?.second ?: 0L
+            }
+        }
         // Distinct med names beyond the one already on screen. The ringing med is
         // named by the poster's headline, so repeating it in the caption would read
         // like a second dose of the same thing.
@@ -454,6 +487,14 @@ class AlarmActivity : ComponentActivity() {
                 // the deliberate one, and both route through `clearPlanned`.
                 runCatching { container.scheduler.clearPlanned(medId) }
             }
+            // ux42 issue 2 (2) (vs play-02): read the record back through the scheduler's
+            // own accessor. If the write was rejected as stale, the record is what the
+            // poster should be lit against — not what the tap thought it armed. A clear
+            // path leaves 0, which is every chip unlit.
+            plannedRecordMillis = runCatching {
+                container.scheduler.plannedReminders().firstOrNull { it.first == medId }?.second ?: 0L
+            }.getOrDefault(0L)
+            if (atMillis <= 0L) plannedRecordMillis = 0L
             // ux39 issue 3 (2): the repaint now rides AFTER the scheduler write, so the
             // number it shows is the plan the user just made, not the plan they left.
             com.hefner.pillo.ui.widget.refreshNextDoseWidgets(applicationContext)
@@ -720,7 +761,17 @@ private fun AlarmScreen(
     // ux39 issue 0 (2): the SNOOZED write's only route. `snoozeDefault` above is the
     // one copy of Settings' persisted choice the poster reads; no second parameter.
     onSnoozeNow: (Int) -> Unit,
+    /**
+     * The ladder's own frozen decision (what this pass armed) — the value the lit test
+     * compares, not the scheduler record and not the wall clock (ux42 issue 2 (2)).
+     */
     rescheduleSlotMillis: Long,
+    /**
+     * What the scheduler has on record as planned (`planned_<medId>`), or 0. The lit
+     * rung is `rescheduleSlotMillis == plannedSlotMillis` — two stored epochs compared,
+     * so the answer cannot age while the plan lives (ux42 issue 2 (1)).
+     */
+    plannedSlotMillis: Long,
     onViewMedications: () -> Unit,
     // ux40 issue 5 (3) (vs play-02): the speaker chip is a CONTROL, not an indicator —
     // same handler semantics as Settings' preview (play the sound / stop it).
@@ -734,11 +785,24 @@ private fun AlarmScreen(
     // and overdueMin is genuinely elapsed time. Read as: how far past the SLOT are we.
     val overdueMin = ((System.currentTimeMillis() - slotMillis) / 60_000L).coerceAtLeast(0L)
     var showReschedule by remember { mutableStateOf(false) }
-    val dueLabel = when {
-        overdueMin < 1 -> "Due now"
-        overdueMin < 60 -> "Due $overdueMin min ago"
-        else -> "Due ${overdueMin / 60} h ${overdueMin % 60} min ago"
-    }
+    val dueLabel = UxDecision.posterDueLabel(overdueMin)
+    // ux42 issue 3 (1) (vs play-02): the poster's announcement is keyed on the MINUTE
+    // VALUE, not the tick. The 30s handler recomposes the poster about twice a minute;
+    // announcing per recomposition would be the loop's own "loud about nothing" failure,
+    // so the sentence is rebuilt only when the counter the reader is being told about
+    // actually moves. `remember` keyed on nothing: the first frame states the current
+    // sentence once (a reader who arrives must know what the poster says), and after
+    // that only a changed minute reaches them.
+    val announceSentence = "${med?.name ?: "Your dose"} is " +
+        (if (UxDecision.posterOverdue(overdueMin)) "waiting - $dueLabel" else "due now - ringing")
+    // UxDecision.announceOn's rule as composed: rewrite the sentence only when it moved,
+    // so a recomposition that changes nothing stays silent and the frame that crosses
+    // into "5 min ago" is the one that speaks.
+    val announced = remember { mutableStateOf<Pair<String?, Boolean>?>(null) }
+    val nextAnnounce = UxDecision.announceOn(announced.value?.first, announceSentence)
+    if (nextAnnounce.second) announced.value = nextAnnounce
+    else if (announced.value?.first != nextAnnounce.first) announced.value = nextAnnounce
+    val announceText = nextAnnounce.first
     // ux33 F2 (vs play-02): poster treatment — full-bleed royal-blue gradient,
     // huge UPPERCASE headline with one yellow-emphasis word, pale circular speaker
     // chip, and a rounded (24dp) off-white action dock. These colors are
@@ -747,8 +811,13 @@ private fun AlarmScreen(
     // theme, and the off-white dock carries dark ink, so nothing scheme-dependent
     // rides on them. ux35 F0: the ramp now comes from the shared brand tokens.
     val brand = pilloBrand()
-    val posterTop = brand.navy
-    val posterBottom = brand.blue
+    // ux42 issue 4 (vs play-02): the two stops come from the brand's own poster ramp
+    // instead of being derived here from `navy`. Dark's ramp now climbs instead of
+    // starting from the canvas, so the gradient is visible on a dark theme — play-02's
+    // poster is legible because it rises while you read it, and the urgency it shows
+    // is the urgency this screen IS. Chrome (inks/wash) unchanged.
+    val posterTop = brand.posterRampTop
+    val posterBottom = brand.posterRampBottom
     val posterInk = Color(0xFFFFFFFF)
     val posterAccent = brand.yellow
     val dockBase = Color(0xFFF7F3EA)
@@ -834,22 +903,41 @@ private fun AlarmScreen(
                 // bigger emphasis line. Ours was one 34sp line with the TIME at 44sp,
                 // which made the poster loud about a clock. Now: lead-in 20sp uppercase,
                 // emphasis 60sp Black, and the scheduled time sits below as the detail.
-                Text(
-                    text = headline.first.trim().uppercase(),
-                    color = posterInk,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = headline.second.uppercase(),
-                    color = posterInk,
-                    fontSize = 60.sp,
-                    fontWeight = FontWeight.Black,
-                    maxLines = 1,
-                )
+                //
+                // ux42 issue 3 (1) (vs play-02): the headline and the elapsed line are
+                // ONE container with ONE sentence, announced when the value it names
+                // changes and silent when it does not. play-02's poster is the one screen
+                // whose whole job is changing over time; a reader that is told it once has
+                // not been told it is ringing. The sentence is UxDecision's, so the copy
+                // and the announcement cannot disagree.
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.semantics {
+                        contentDescription = announceText
+                        // ux42 issue 3 (1): mode comes from UxDecision, not from the
+                        // screen's preference (LIVE_REGION_ASSERTIVE is the ring's case).
+                        liveRegion = if (UxDecision.posterLiveRegionAssertive() ==
+                            UxDecision.LIVE_REGION_ASSERTIVE
+                        ) LiveRegionMode.Assertive else LiveRegionMode.Polite
+                    },
+                ) {
+                    Text(
+                        text = headline.first.trim().uppercase(),
+                        color = posterInk,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.sp,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = headline.second.uppercase(),
+                        color = posterInk,
+                        fontSize = 60.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                    )
+                }
                 Spacer(Modifier.height(24.dp))
                 Text(
                     med?.name ?: "Medication",
@@ -1048,7 +1136,16 @@ private fun AlarmScreen(
                         // exactly as wide as the drift — a lit chip could read unlit, and
                         // its re-tap then silently armed a time the label never said.
                         planChips.forEach { chip ->
-                            val selected = chip.isSelectedAgainst(rescheduleSlotMillis)
+                            // ux42 issue 2 (2)/(3) (vs play-02): lit means "this is what
+                            // I armed", decided from two STORED EPOCHS — the ladder's
+                            // frozen value for this pass and the scheduler's planned
+                            // record — not from an age window against the wall clock.
+                            // Neither side moves with elapsed time, so the ladder can
+                            // never silently change its own answer because 30 seconds
+                            // passed, and a plan armed through the sheet (whose instant
+                            // is not a chip's epoch) leaves every chip unlit rather than
+                            // lying about which control answered it.
+                            val selected = chip.isTheArmedChoice(rescheduleSlotMillis, plannedSlotMillis)
                             Surface(
                                 // ux38 issue 2 (e): the chips and the sheet are ONE
                                 // control now — same callback, same write, one lit
