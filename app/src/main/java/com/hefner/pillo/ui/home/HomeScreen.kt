@@ -16,6 +16,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.runtime.remember
 import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
@@ -44,7 +46,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -83,10 +84,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hefner.pillo.domain.Medication
+import com.hefner.pillo.ui.components.AddRow
 import com.hefner.pillo.ui.components.HeroEmptyState
 import com.hefner.pillo.ui.components.MedIconChip
+import com.hefner.pillo.ui.components.RowGroupPanel
 import com.hefner.pillo.ui.components.SectionHeader
 import com.hefner.pillo.ui.components.StatCard
+import com.hefner.pillo.ui.theme.pilloBrand
 import com.hefner.pillo.ui.util.StatusBadge
 import com.hefner.pillo.ui.util.TimeFmt
 
@@ -208,11 +213,12 @@ fun HomeScreen(
                 },
             )
         },
-        floatingActionButton = {
-            FloatingActionButton(onClick = onAddMed) {
-                Icon(Icons.Filled.Add, contentDescription = "Add medication")
-            }
-        },
+        // ux37 issue 5 (vs play-07/06): no FAB. Pillo's reference set never uses a
+        // FAB — the add control lives IN the list as the panel's row 0 (play-07's
+        // '+ Add Trackers'), exactly the fix ux35 F3 applied to Meds and never
+        // looked at Home. Home shipped FAB + welcome button + hero copy inviting an
+        // add, i.e. three competing entries on the landing tab; the bucket's row 0
+        // and the hero/welcome CTA (issue 4) are now the only owners.
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -453,6 +459,10 @@ fun HomeScreen(
                 }
             }
             if (state.prnMeds.isNotEmpty()) {
+                // ux37 issue 0 (vs play-07): the PRN block is one panel of divided
+                // rows too (it was one Card per item). ux37 issue 1 (vs play-02/04):
+                // the '+ Log dose' action is the BLUE action hue, so the row keeps a
+                // surface fill and the button carries the emphasis, not the row wash.
                 item {
                     // ux36 issue 1: same label+value vocabulary as the day buckets
                     // (the yellow stays on the first due bucket so Home keeps ONE
@@ -462,42 +472,28 @@ fun HomeScreen(
                         value = state.prnMeds.size.toString(),
                     )
                 }
-                items(state.prnMeds, key = { "prn-${it.id}" }) { med ->
-                    // ux23 X3a/b: PRN cards match the dose-row rhythm — leading tinted
-                    // icon, 'PRN' badge, 10dp vertical padding.
-                    Card(
-                        modifier = Modifier.fillMaxWidth().animateItem(),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            MedIconChip(med.iconKey, med.colorArgb, dimmed = false)
-                            Column(modifier = Modifier.weight(1f, fill = false)) {
-                                Text(med.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                if (med.strength.isNotBlank()) {
-                                    Text(med.strength, style = MaterialTheme.typography.bodySmall)
-                                }
+                // ux37 issue 0 (vs play-07): one panel of divided rows, not a Card
+                // per PRN med. Row markup (icon chip, 'PRN' badge, 10dp rhythm, and
+                // ux28 C4's filled '+ Log dose' action) is unchanged — the panel now
+                // owns the radius.
+                item(key = "panel-prn") {
+                    RowGroupPanel(
+                        rows = state.prnMeds.map { med ->
+                            Modifier.animateItem() to @Composable {
+                                PrnRowContent(
+                                    med = med,
+                                    onLog = { viewModel.takePrn(med) },
+                                    onEdit = { onEditMed(med.id, null) },
+                                )
                             }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                StatusBadge("PRN", MaterialTheme.colorScheme.outline)
-                                // ux28 C4: one filled element owns the row — the log
-                                // action is now a FilledTonalButton, not tertiary text.
-                                FilledTonalButton(
-                                    onClick = { viewModel.takePrn(med) },
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                ) { Text("+ Log dose") }
-                                IconButton(onClick = { onEditMed(med.id, null) }, modifier = Modifier.size(48.dp)) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Edit medication")
-                                }
-                            }
-                        }
-                    }
+                        },
+                    )
                 }
             }
+            // ux37 issue 5: the FIRST day bucket (chronologically, i.e. the panel
+            // the user sees first) owns Home's single '+ Add medication' row, so the
+            // add control sits in the list like play-07's '+ Add Trackers'.
+            val groupLabelIndex = state.groups.mapIndexed { i, g -> g.label to i }.toMap()
             state.groups.forEach { group ->
                 // ux33 F5: header is a count-badge chip now, not bare text.
                 // ux35 F4: day groups and dose rows get animateItem() so adding/
@@ -517,16 +513,37 @@ fun HomeScreen(
                         emphasisValue = dueCount > 0,
                     )
                 }
-                items(group.items, key = { it.slotMillis.toString() + "-" + it.med.id }) { dose ->
-                    DoseRow(
-                        modifier = Modifier.animateItem(),
-                        motionReduced = motionReduced,
-                        dose = dose,
-                        clock24h = state.clock24h,
-                        onTake = { viewModel.take(dose.med, dose.slotMillis) },
-                        onSkip = { viewModel.skip(dose.med, dose.slotMillis) },
-                        onUndo = { viewModel.undo(dose.med.id, dose.slotMillis) },
-                        onOpen = { onEditMed(dose.med.id, null) },
+                // ux37 issue 0 (vs play-04/07): the day bucket is ONE panel with
+                // hairline-divided DoseRow CONTENT inside, not n 20dp islands — the
+                // grammar ux36 shipped on Meds, hoisted so Home's list reads like the
+                // reference tracker list. animateItem still rides each row's own
+                // content modifier (Compose 1.7.6 has no item(modifier=)). Home's
+                // celebration / refill / battery / missed cards stay CARDS: those are
+                // alerts, not list rows.
+                item(key = "panel-${group.label}") {
+                    // ux37 issue 5 (vs play-07): Home's ONE add control is this
+                    // bucket's row 0 (the deleted FAB's job; ux35 F3 did exactly
+                    // this on Meds and left Home unexamined).
+                    val addRow: Pair<Modifier, @Composable () -> Unit>? =
+                        if (groupLabelIndex[group.label] == 0) {
+                            Modifier.animateItem() to @Composable { AddRow("Add medication", onAddMed) }
+                        } else {
+                            null
+                        }
+                    RowGroupPanel(
+                        rows = listOfNotNull(addRow) + group.items.map { dose ->
+                            Modifier.animateItem() to @Composable {
+                                DoseRow(
+                                    motionReduced = motionReduced,
+                                    dose = dose,
+                                    clock24h = state.clock24h,
+                                    onTake = { viewModel.take(dose.med, dose.slotMillis) },
+                                    onSkip = { viewModel.skip(dose.med, dose.slotMillis) },
+                                    onUndo = { viewModel.undo(dose.med.id, dose.slotMillis) },
+                                    onOpen = { onEditMed(dose.med.id, null) },
+                                )
+                            }
+                        },
                     )
                 }
             }
@@ -607,20 +624,70 @@ fun HomeScreen(
                             visible = heroVisible,
                             enter = scaleIn(initialScale = 0.94f, animationSpec = if (motionReduced) tween(0) else tween(280)),
                         ) {
+                            // ux37 issue 4 (vs play-01/05/08 + play-04): every hero
+                            // gets a next action, and the copy points at the action
+                            // that EXISTS. This hero promised "add a medication…"
+                            // with nothing to tap; the CTA is now the same route the
+                            // deleted FAB used to own (issue 5), so the promise and
+                            // the affordance are one thing. The PRN branch's caption
+                            // now names the visible '+ Log dose' button below the
+                            // fold instead of pointing vaguely "above".
                             HeroEmptyState(
                                 emoji = "🎉",
                                 headline = if (state.prnMeds.isEmpty()) "All caught up"
                                     else "All caught up for now",
                                 sub = if (state.prnMeds.isEmpty())
                                     "Add a medication and we'll remind you on time"
-                                    else "As-needed meds are listed above",
+                                    else "Log an as-needed dose any time with + Log dose",
                                 emphasisWord = "caught",
+                                ctaLabel = "Add medication",
+                                onCta = onAddMed,
                             )
                         }
                     }
                 }
             }
             item { Spacer(Modifier.height(12.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun PrnRowContent(
+    med: Medication,
+    modifier: Modifier = Modifier,
+    onLog: () -> Unit,
+    onEdit: () -> Unit,
+) {
+    // ux37 issue 0: hoisted out of the PRN Card so the As-needed block can be ONE
+    // panel of divided rows (play-07) without touching the row's own anatomy.
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MedIconChip(med.iconKey, med.colorArgb, dimmed = false)
+        Column(modifier = Modifier.weight(1f, fill = false)) {
+            Text(med.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (med.strength.isNotBlank()) {
+                Text(med.strength, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StatusBadge("PRN", MaterialTheme.colorScheme.outline)
+            // ux28 C4: one filled element owns the row — the log action is a
+            // FilledTonalButton, not tertiary text.
+            FilledTonalButton(
+                onClick = onLog,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("+ Log dose") }
+            IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.Edit, contentDescription = "Edit medication")
+            }
         }
     }
 }
@@ -638,21 +705,26 @@ private fun DoseRow(
 ) {
     val time = TimeFmt.format(dose.slotMillis, clock24h)
     // ux33 F5: state-tinted rows (energy, play-02/04 parity) — a DUE slot wears a
-    // primary wash, a MISSED slot an error tint; resolved rows stay mono.
-    // ux33 F8: trailing stock chip when tracked and low (<= threshold reads low?
-    // keep threshold-free: chip whenever tracked and count <= 5), error-tinted.
+    // wash, a MISSED slot an error tint; resolved rows stay mono.
+    // ux37 issue 1 (vs play-02/04): the DUE wash reads off the BRAND blue instead
+    // of colorScheme.primary, which is the green "taken" hue in dark — so the
+    // day's-wash stays blue on a dark-OS device. Green stays the taken semantic.
+    // ux33 F8: trailing stock chip when tracked and low, error-tinted.
+    val brand = pilloBrand()
     val rowTint = when (dose.status) {
-        DoseUiStatus.DUE -> MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+        DoseUiStatus.DUE -> brand.blueOnSurface.copy(alpha = 0.10f)
         DoseUiStatus.MISSED -> MaterialTheme.colorScheme.error.copy(alpha = 0.10f)
         else -> MaterialTheme.colorScheme.surface
     }
     val stockLeft = if (dose.med.stockTrackingEnabled && dose.med.stockCount >= 0) dose.med.stockCount else null
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = rowTint,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
+    // ux37 issue 0: the row is CONTENT — the panel around it owns the 20dp radius,
+    // and the status wash (ux33 F5) now lives on the row's own background so the
+    // panel edge stays clean. ux37 issue 1 (vs play-02/04): the DUE wash is brand
+    // blue, not colorScheme.primary (green in dark), so "due" is blue on both.
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(rowTint),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -833,7 +905,11 @@ private fun TodayProgressRing(state: HomeState) {
         label = "todayProgress",
     )
     Box(contentAlignment = Alignment.Center) {
-        val ringColor = MaterialTheme.colorScheme.primary
+        // ux37 issue 1 (vs play-04): the day's progress ring is an adherence metric,
+        // so it wears the brand's legible blue (pilloBrand().blueOnSurface) — NOT
+        // colorScheme.primary, which is the green "taken" hue in dark. Green stays
+        // what a TAKEN row/badge means; blue means "you are here / adherence".
+        val ringColor = pilloBrand().blueOnSurface
         // ux21 V2b: theme-aware track instead of hardcoded translucent grey.
         val trackColor = MaterialTheme.colorScheme.outlineVariant
         Canvas(modifier = Modifier.size(52.dp)) {
@@ -859,11 +935,17 @@ private fun TodayProgressRing(state: HomeState) {
 
 @Composable
 private fun StatusChip(status: DoseUiStatus) {
+    // ux37 issue 1 (vs play-02/04): blue = "you are here / adherence", green =
+    // "taken". colorScheme.primary is green in dark, so the Due chip and the Today
+    // ring used to be green while the nav pill, poster and heat read royal blue.
+    val brand = pilloBrand()
+    val takenInk = if (brand.isDark) MaterialTheme.colorScheme.secondary
+        else MaterialTheme.colorScheme.primary
     val (label, color) = when (status) {
         DoseUiStatus.UPCOMING -> "Upcoming" to MaterialTheme.colorScheme.onSurfaceVariant
-        DoseUiStatus.DUE -> "Due" to MaterialTheme.colorScheme.primary
+        DoseUiStatus.DUE -> "Due" to brand.blueOnSurface
         DoseUiStatus.MISSED -> "Missed" to MaterialTheme.colorScheme.error
-        DoseUiStatus.TAKEN -> "Taken" to MaterialTheme.colorScheme.primary
+        DoseUiStatus.TAKEN -> "Taken" to takenInk
         DoseUiStatus.LATE -> "Late" to MaterialTheme.colorScheme.error
         // ux21 V3b: distinct hues — Skipped reads desaturated instead of
         // duplicating the Taken/Taken-adjacent greys.

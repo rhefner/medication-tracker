@@ -57,6 +57,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.domain.DoseAction
 import com.hefner.pillo.ui.components.MedIconChip
+import com.hefner.pillo.ui.components.RowGroupPanel
+import com.hefner.pillo.ui.theme.pilloBrand
 import com.hefner.pillo.ui.components.SectionHeader
 import com.hefner.pillo.ui.components.HeroEmptyState
 import com.hefner.pillo.ui.theme.pilloBrand
@@ -81,6 +83,10 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
     // colorScheme.primary onto the brand's royal blue, so adherence looks like
     // adherence in both schemes instead of green-in-dark / blue-in-light.
     val heatBlue = pilloBrand().blue
+    // ux37 issue 1 (vs play-04): the SELECTED day is the calendar's selection cue,
+    // and must be blue in both schemes. primaryContainer is green in dark, so the
+    // wash now rides the brand's legible blue at the same 0.55 alpha.
+    val brandSelection = pilloBrand().blueOnSurface.copy(alpha = 0.55f)
 
     // Snackbar feedback for slot actions (with Undo), mirroring HomeScreen.
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
@@ -211,13 +217,23 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                                             // Selection/today ring: a stroked ring
                                             // rather than a fill, so the heat circle
                                             // behind the numeral stays readable.
+                                            // ux37 issue 1 (vs play-04): blue means "you
+                                            // are here" (selected day) and blue means
+                                            // "today" — the day circles used to take
+                                            // primaryContainer (green in dark) and
+                                            // secondaryContainer, so on a dark-OS
+                                            // device today and the selection were
+                                            // green under a blue heat map. Dark now
+                                            // ships a blue secondaryContainer, and
+                                            // the selection ring uses the brand's
+                                            // legible blue directly.
                                             Box(
                                                 modifier = Modifier
                                                     .size(36.dp)
                                                     .background(
                                                         when {
                                                             day.date == state.selected ->
-                                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                                                brandSelection
                                                             isToday ->
                                                                 MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
                                                             else -> Color.Transparent
@@ -314,25 +330,44 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                             visible = heroVisible,
                             enter = scaleIn(initialScale = 0.94f, animationSpec = tween(280)),
                         ) {
+                            // ux37 issue 4 (vs play-04's Record pairing): the poster
+                            // and its action belong together. This hero is pure
+                            // caption; its CTA now does the one honest thing the
+                            // surface offers — jump back to today (viewModel.goToday,
+                            // the same route the month header's 'Today' chip uses).
                             HeroEmptyState(
                                 emoji = "🗓️",
                                 headline = "Nothing scheduled",
-                                sub = "Pick a day to see its doses",
+                                sub = if (state.selected != state.today)
+                                    "No doses on ${sel}" + " - the day is empty, not the app"
+                                else "Pick any day to see its doses",
                                 emphasisWord = "Nothing",
+                                ctaLabel = "Jump to today",
+                                onCta = { viewModel.goToday() },
                             )
                         }
                     }
                 }
-                items(state.selectedSlots, key = { it.slotMillis.toString() + "-" + it.med.id }) { slot ->
-                    SlotRow(
-                        slot = slot,
-                        clock24h = state.clock24h,
-                        // Past/future days are read-only badges; Take/Skip stay today-only so
-                        // backfills can't inflate adherence and future slots can't be pre-logged.
-                        actionsEnabled = state.selected == state.today,
-                        onTake = { viewModel.setSlot(slot.med, slot.slotMillis, DoseAction.TAKEN) },
-                        onSkip = { viewModel.setSlot(slot.med, slot.slotMillis, DoseAction.SKIPPED) },
-                        onUndo = { viewModel.undo(slot.med.id, slot.slotMillis) },
+                // ux37 issue 0 (vs play-04/07): the selected day's slots are ONE
+                // panel of divided rows, not one card per slot.
+                item(key = "panel-selected-${sel}") {
+                    RowGroupPanel(
+                        rows = state.selectedSlots.map { slot ->
+                            Modifier.animateItem() to @Composable {
+                                SlotRowContent(
+                                    slot = slot,
+                                    clock24h = state.clock24h,
+                                    // Past/future days stay read-only badges: Take/Skip remain
+                                    // today-only so backfills can't inflate adherence and future
+                                    // slots can't be pre-logged (ux37 issue 6 keeps that guard
+                                    // intact — the honest past entry lives in History).
+                                    actionsEnabled = state.selected == state.today,
+                                    onTake = { viewModel.setSlot(slot.med, slot.slotMillis, DoseAction.TAKEN) },
+                                    onSkip = { viewModel.setSlot(slot.med, slot.slotMillis, DoseAction.SKIPPED) },
+                                    onUndo = { viewModel.undo(slot.med.id, slot.slotMillis) },
+                                )
+                            }
+                        },
                     )
                 }
             }
@@ -341,19 +376,24 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
 }
 
 @Composable
-private fun SlotRow(
+private fun SlotRowContent(
     slot: CalSlot,
     clock24h: Boolean,
     actionsEnabled: Boolean,
     onTake: () -> Unit,
     onSkip: () -> Unit,
     onUndo: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    // ux37 issue 0: row CONTENT inside the selected-day panel; the panel owns the
+    // radius. The row's anatomy (icon chip, two-line body, chip vocabulary) is
+    // unchanged from ux21 V3.
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
             MedIconChip(slot.med.iconKey, slot.med.colorArgb)
             Column(modifier = Modifier.weight(1f)) {
                 Text(slot.med.name, fontWeight = FontWeight.SemiBold)
@@ -365,7 +405,9 @@ private fun SlotRow(
             // ux21 V3: chip vocabulary + hues now match Home's StatusChip (Skipped
             // reads desaturated via outline instead of duplicating the greys).
             val (label, color) = when (slot.status) {
-                SlotStatus.TAKEN -> "Taken" to MaterialTheme.colorScheme.primary
+                // ux37 issue 1: green = taken (dark puts that hue on `secondary`).
+                SlotStatus.TAKEN -> "Taken" to (if (pilloBrand().isDark) MaterialTheme.colorScheme.secondary
+                    else MaterialTheme.colorScheme.primary)
                 SlotStatus.LATE -> "Late" to MaterialTheme.colorScheme.error
                 SlotStatus.SKIPPED -> "Skipped" to MaterialTheme.colorScheme.outline
                 SlotStatus.MISSED -> "Missed" to MaterialTheme.colorScheme.error
@@ -383,6 +425,5 @@ private fun SlotRow(
                     TextButton(onClick = onUndo) { Text("Undo") }
                 }
             }
-        }
     }
 }

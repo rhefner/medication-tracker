@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ux37 issue 6: the day's log becomes shareable. History's share action writes a
+     CSV into cacheDir and hands the receiving app a content:// URI, so the log is
+     portable without leaving the screen and without a storage permission. Scoped
+     to cacheDir only; nothing else on the device is reachable through this. -->
+<paths>
+    <cache-path name="pillo_share" path="." />
+</paths>

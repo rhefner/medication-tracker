@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.data.SettingsStore
+import com.hefner.pillo.ui.components.PanelStrip
+import com.hefner.pillo.ui.components.RowGroupPanel
 import com.hefner.pillo.ui.components.SectionHeader
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -155,9 +157,14 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // ux23 X2a: section headers above the card groups (labelMedium SemiBold).
+            // ux37 issue 0 (vs play-04/07): Settings' named groups render in the
+            // panel grammar too — the same 20dp surface and (where the group is a
+            // list of preference rows) hairlines between rows, so an Appearance
+            // group, a Meds bucket and a day panel are one object. Control groups
+            // are ONE row carrying their controls: a hairline means "a row boundary",
+            // so it is never drawn inside a control strip.
             SectionHeader("Appearance")
-            Card(modifier = Modifier.fillMaxWidth()) {
+            PanelStrip {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Theme", style = MaterialTheme.typography.titleSmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -209,7 +216,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
 
             Spacer(Modifier.height(2.dp))
             SectionHeader("Reminders")
-            Card(modifier = Modifier.fillMaxWidth()) {
+            PanelStrip {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Default snooze", style = MaterialTheme.typography.titleSmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -289,7 +296,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
             }
 
             SectionHeader("Behavior")
-            Card(modifier = Modifier.fillMaxWidth()) {
+            PanelStrip {
                 Row(
                     modifier = Modifier.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -311,27 +318,32 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                 }
             }
             SectionHeader("Data")
-            // ux23 X2a: Data actions get their own card under the Data header.
-            // ux30 E3a: ListItem-style rows — leading icon + title + bodySmall
-            // subtitle stating the scope of each action, instead of bare TextButtons.
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(vertical = 4.dp)) {
-                    BackupRow(
-                        icon = { Icon(Icons.Default.Upload, contentDescription = null) },
-                        title = "Export CSV",
-                        subtitle = "Schedules + dose log as CSV",
-                        onClick = {
-                            exportCsv.launch("pillo-export-${System.currentTimeMillis()}.csv")
-                        },
-                    )
-                    BackupRow(
-                        icon = { Icon(Icons.Default.FileDownload, contentDescription = null) },
-                        title = "Import CSV",
-                        subtitle = "Merges into your current list — nothing is deleted",
-                        onClick = { showImportDialog = true },
-                    )
-                }
-            }
+            // ux30 E3a: ListItem-style rows (icon + title + scope subtitle).
+            // ux37 issue 0 (vs play-07): these ARE preference rows, so they divide
+            // with hairlines inside one panel instead of floating as two stacked
+            // strips with only padding between them.
+            RowGroupPanel(
+                rows = listOf(
+                    Modifier to @Composable {
+                        BackupRow(
+                            icon = { Icon(Icons.Default.Upload, contentDescription = null) },
+                            title = "Export CSV",
+                            subtitle = "Schedules + dose log as CSV",
+                            onClick = {
+                                exportCsv.launch("pillo-export-${System.currentTimeMillis()}.csv")
+                            },
+                        )
+                    },
+                    Modifier to @Composable {
+                        BackupRow(
+                            icon = { Icon(Icons.Default.FileDownload, contentDescription = null) },
+                            title = "Import CSV",
+                            subtitle = "Merges into your current list - nothing is deleted",
+                            onClick = { showImportDialog = true },
+                        )
+                    },
+                ),
+            )
             if (showImportDialog) {
                 AlertDialog(
                     onDismissRequest = { showImportDialog = false },
@@ -392,4 +404,9 @@ private fun BackupRow(
  * labelMedium SemiBold). Settings groups now wear the app's one section grammar —
  * uppercase eyebrow + hairline — via ui/components/SectionHeader, so an Appearance
  * group and a Meds bucket and an editor card are the same glyph.
+ *
+ * ux37 issue 0 (vs play-04/07): the group SURFACES changed too. Data's preference
+ * rows divide with hairlines inside one RowGroupPanel (they are rows), while the
+ * control groups stay a single PanelStrip row each — a hairline between a label
+ * block and its own controls would claim they are two separate rows.
  */

@@ -29,6 +29,18 @@
             </intent-filter>
         </activity>
 
+        <!-- ux37 issue 6: History's share needs a content:// URI for the CSV it
+             writes to cacheDir (ACTION_SEND + EXTRA_STREAM). cache-path only. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <receiver
             android:name=".ui.widget.NextDoseWidgetReceiver"
             android:exported="false">

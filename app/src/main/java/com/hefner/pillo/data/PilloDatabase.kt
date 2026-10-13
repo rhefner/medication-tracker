@@ -14,6 +14,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.hefner.pillo.domain.DoseAction
 import com.hefner.pillo.domain.DoseLog
+import com.hefner.pillo.domain.LogKinds
 import com.hefner.pillo.domain.Medication
 import com.hefner.pillo.domain.Schedule
 import com.hefner.pillo.domain.ScheduleCodec
@@ -86,6 +87,11 @@ data class DoseLogEntity(
         actionAt = actionAt,
         action = runCatching { DoseAction.valueOf(action) }.getOrDefault(DoseAction.TAKEN),
         prn = prn,
+        // ux37 issue 6: derived, not stored — keeps v2 rows (no column) correct and
+        // cannot contradict the timestamps. Only the out-of-band writer passes the
+        // one-hour threshold in practice; the alarm's own SNOOZED/EXPIRED rows and
+        // every in-app Tap stay false.
+        manual = LogKinds.isBackdated(scheduledAt, actionAt, prn),
     )
 }
 

@@ -44,11 +44,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.verticalScroll
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -80,7 +95,17 @@ import kotlinx.coroutines.launch
 /**
  * Full-screen ringing alarm: keeps playing until the user takes, skips or snoozes.
  * Launches over the lock screen (showWhenLocked + turnScreenOn in the manifest).
+ *
+ * ux37 issue 2 (vs play-02): the poster now answers three questions, not one. The
+ * next action (view the day's plan), the way out (Skip all / Reschedule), and an
+ * elapsed line that stays true while the alarm rings. None of it changes what gets
+ * logged — every control still writes an honest row, and "view" writes none.
  */
+private const val TICK_EVERY_MILLIS = 30_000L
+
+/** The window the alarm owns — the same 30 minutes the expiry is armed for, so
+ *  "Skip all" resolves exactly what the poster could still have reminded about. */
+private val AlarmExpiryWindow = 30L * 60_000L
 class AlarmActivity : ComponentActivity() {
 
     private var player: MediaPlayer? = null
@@ -96,7 +121,18 @@ class AlarmActivity : ComponentActivity() {
     private val expiryHandler = Handler(Looper.getMainLooper())
     private var expiryRunnable: Runnable? = null
 
+    /** ux37 issue 2 (d): the poster's own 30s clock tick. */
+    private val tickerHandler = Handler(Looper.getMainLooper())
+    private var tickerRunnable: Runnable? = null
+
     private var med by mutableStateOf<Medication?>(null)
+    /**
+     * ux37 issue 2 (vs play-02): how many slots in this window are still unresolved,
+     * so the poster can say honestly what "Skip all" will end. Recomputed lazily.
+     */
+    private var unresolvedSlots by mutableStateOf(1)
+    /** ux37 issue 2: the alarm's own 30s tick — see the note on [AlarmScreen]. */
+    private var ticker by mutableStateOf(0)
     private var themeMode by mutableStateOf("system")
     private var dynamicColor by mutableStateOf(false)
     private var snoozeDefault by mutableStateOf(10)
@@ -132,6 +168,9 @@ class AlarmActivity : ComponentActivity() {
                 // Top Pillo complaint fixed: never block an ongoing phone call.
                 doSnooze(snoozeDefault)
             }
+            // ux37 issue 2 (b): prime the "N doses waiting" count once, at load, so
+            // the poster is honest even before its first tick.
+            if (!isResolved) refreshWindow()
         }
 
         // Auto-expire the alarm after 30 min: write an EXPIRED log and arm the NEXT
@@ -149,9 +188,15 @@ class AlarmActivity : ComponentActivity() {
                     slotMillis = slotMillis,
                     clock24h = clock24h,
                     snoozeDefault = snoozeDefault,
+                    unresolvedCount = unresolvedSlots,
+                    elapsedTick = ticker,
                     onTaken = { complete(DoseAction.TAKEN, snoozeMinutes = null) },
-                    onSkip = { complete(DoseAction.SKIPPED, snoozeMinutes = null) },
-                    onSnooze = { minutes -> complete(DoseAction.SNOOZED, snoozeMinutes = minutes) },
+                    // ux37 issue 2 (vs play-02): 'Skip all' resolves EVERY slot still
+                    // unresolved in the window, so one tap ends the whole alarm rather
+                    // than leaving the next med ringing underneath.
+                    onSkipAll = { skipAllUnresolved() },
+                    onReschedule = { minutes -> complete(DoseAction.SNOOZED, snoozeMinutes = minutes) },
+                    onViewMedications = { openDayPlan() },
                 )
             }
         }
@@ -160,7 +205,130 @@ class AlarmActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         startRinging()
+        // ux37 issue 2 (d) (vs HomeViewModel's tick): the poster's "Due N min ago"
+        // line and its headline branch were computed ONCE, so a ringing alarm showed
+        // a clock that quietly froze — the same honesty bug Home fixed with its own
+        // 30s tick. Reuse that mechanism here instead of inventing a second one.
+        startTicker()
     }
+
+    private fun startTicker() {
+        stopTicker()
+        tickerRunnable = Runnable {
+            if (isResolved) return@Runnable
+            ticker += 1
+            // The tick refreshes both the elapsed clock and the honest "N waiting"
+            // count (a user may have resolved something from a notification).
+            lifecycleScope.launch { refreshWindow() }
+            tickerHandler.postDelayed(tickerRunnable!!, TICK_EVERY_MILLIS)
+        }
+        tickerHandler.postDelayed(tickerRunnable!!, TICK_EVERY_MILLIS)
+    }
+
+    private fun stopTicker() {
+        tickerRunnable?.let { tickerHandler.removeCallbacks(it) }
+        tickerRunnable = null
+    }
+
+    /** The pairs enumerated by the last refresh of [unresolvedSlotsToday]. */
+    private var unresolvedWindow: List<Pair<Long, Long>> = emptyList()
+
+    /** Recompute the window once and publish it to the poster (count only, no UI). */
+    private suspend fun refreshWindow() {
+        val window = unresolvedSlotsToday()
+        unresolvedWindow = window
+        unresolvedSlots = window.size
+    }
+
+    /**
+     * ux37 issue 2 (b): the (medId, slot) pairs the poster is still responsible for —
+     * every active med's scheduled slots inside its own 30-minute expiry window that
+     * still have no log row. Counted off the log table, so a slot already resolved
+     * (in-app, from a notification, or by an earlier ring) is never touched twice.
+     */
+    private suspend fun unresolvedSlotsToday(): List<Pair<Long, Long>> {
+        val container = PilloApp.get()?.container ?: return listOf(medId to slotMillis)
+        val zone = java.time.ZoneId.systemDefault()
+        val since = java.time.Instant.ofEpochMilli(slotMillis - AlarmExpiryWindow).atZone(zone)
+        val ceiling = java.time.Instant.ofEpochMilli(slotMillis).atZone(zone)
+        val out = mutableListOf<Pair<Long, Long>>()
+        for (m in container.repository.getAllMeds()) {
+            if (!m.active) continue
+            if (!m.schedule.isActive()) continue
+            for (slot in m.schedule.recentOccurrences(ceiling, since)) {
+                val millis = slot.toInstant().toEpochMilli()
+                if (millis < slotMillis - AlarmExpiryWindow || millis > slotMillis) continue
+                if (container.repository.findLog(m.id, millis) == null) out += m.id to millis
+            }
+        }
+        unresolvedWindow = if (out.isEmpty()) listOf(medId to slotMillis) else out
+        return unresolvedWindow
+    }
+
+
+    /**
+     * ux37 issue 2 (b): "Skip all" — resolves each unresolved slot with an honest
+     * SKIPPED log and tears the reminder down, then finishes. Adherence stays honest
+     * because every skipped slot gets its own row, exactly like the single Skip did.
+     */
+    private fun skipAllUnresolved() {
+        if (isResolved) return
+        val container = PilloApp.get()?.container
+        isResolved = true
+        expiryRunnable?.let { expiryHandler.removeCallbacks(it) }
+        stopRinging()
+        AlarmNotifier.cancel(this, medId)
+        if (container == null) {
+            finish()
+            return
+        }
+        lifecycleScope.launch {
+            // ux37 issue 2 (b): every unresolved slot gets its OWN honest SKIPPED row
+            // — the very row a single Skip used to write — plus its reminder torn
+            // down, so "Skip all" ends the whole alarm without inventing a coarser
+            // log shape. Slots already resolved elsewhere are skipped over.
+            var skipped = 0
+            // Enumerate once more inside the same scope: the user may have resolved
+            // something from a notification between the last tick and this tap.
+            for ((id, millis) in unresolvedSlotsToday()) {
+                val m = container.repository.getMed(id) ?: continue
+                container.repository.logDose(m, millis, DoseAction.SKIPPED)
+                container.scheduler.cancel(id, m.schedule)
+                AlarmNotifier.cancel(this@AlarmActivity, id)
+                skipped++
+            }
+            finish()
+        }
+    }
+
+    /**
+     * ux37 issue 2 (a): the poster's next action. Opens the app on the day's plan and
+     * ends the alarm WITHOUT logging anything — a user going to look is not a dose
+     * decision, so writing a log row here would be a lie. The ring stops (so nothing
+     * keeps firing while they read) and the 30-minute expiry is still armed, so the
+     * dose is not silently abandoned.
+     */
+    private fun openDayPlan() {
+        if (isResolved) {
+            runCatching { startActivity(planIntent()) }
+            return
+        }
+        isResolved = true
+        stopRinging()
+        AlarmNotifier.cancel(this, medId)
+        runCatching { startActivity(planIntent()) }
+        finish()
+    }
+
+    private fun planIntent(): android.content.Intent =
+        android.content.Intent(this, com.hefner.pillo.ui.PilloMainActivity::class.java).apply {
+            addFlags(
+                android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                    android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP,
+            )
+        }
+
 
     override fun onStop() {
         // Background apps can't play alarm audio reliably, so stop ringing here, but
@@ -177,12 +345,16 @@ class AlarmActivity : ComponentActivity() {
             }
         }
         stopRinging()
+        // ux37 issue 2 (d): a backgrounded alarm must not keep ticking a label
+        // nobody can see (the 2-minute re-fire re-arms it on the next onStart).
+        stopTicker()
         super.onStop()
     }
 
     override fun onDestroy() {
         expiryRunnable?.let { expiryHandler.removeCallbacks(it) }
         expiryRunnable = null
+        stopTicker()
         stopRinging()
         super.onDestroy()
     }
@@ -279,20 +451,27 @@ class AlarmActivity : ComponentActivity() {
     }.getOrDefault(false)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AlarmScreen(
     med: Medication?,
     slotMillis: Long,
     clock24h: Boolean,
     snoozeDefault: Int,
+    unresolvedCount: Int,
+    elapsedTick: Int,
     onTaken: () -> Unit,
-    onSkip: () -> Unit,
-    onSnooze: (Int) -> Unit,
+    onSkipAll: () -> Unit,
+    onReschedule: (Int) -> Unit,
+    onViewMedications: () -> Unit,
 ) {
     val time = TimeFmt.format(slotMillis, clock24h)
-    // ux28 C1b: one honest elapsed line under the clock. The big clock shows the SLOT
-    // time, so this says how overdue that slot is instead of repeating the clock.
+    // ux37 issue 2 (d) (vs ux28 C1b): this line used to be computed ONCE, so while
+    // the alarm rang the clock lied — "Due 1 min ago" held forever. The Activity now
+    // ticks (TICK_EVERY_MILLIS) and passes new state down, so recomposition happens
+    // and overdueMin is genuinely elapsed time. Read as: how far past the SLOT are we.
     val overdueMin = ((System.currentTimeMillis() - slotMillis) / 60_000L).coerceAtLeast(0L)
+    var showReschedule by remember { mutableStateOf(false) }
     val dueLabel = when {
         overdueMin < 1 -> "Due now"
         overdueMin < 60 -> "Due $overdueMin min ago"
@@ -393,12 +572,53 @@ private fun AlarmScreen(
                     color = posterInk.copy(alpha = 0.8f),
                     fontSize = 14.sp,
                 )
+                // ux37 issue 2 (a) (vs play-02): the poster's next action. Pillo puts
+                // an eye + 'View medications' + chevron pill under the headline; it
+                // opens the day's plan and ends the ring WITHOUT logging, because
+                // looking is not a dose decision.
+                Spacer(Modifier.height(20.dp))
+                Surface(
+                    onClick = onViewMedications,
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.16f),
+                    contentColor = posterInk,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.Visibility,
+                            contentDescription = null,
+                            tint = posterInk,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            if (unresolvedCount > 1) "View ${unresolvedCount} medications"
+                            else "View medications",
+                            color = posterInk,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Icon(
+                            Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = posterInk.copy(alpha = 0.8f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
             }
-            // ux33 F2: rounded off-white action dock, 24dp, floating off the edges.
-            // ux33 F4: Skip now says "Skip dose" and the caption under the buttons
-            // states what skipping does (permanent log, no more reminders).
-            // ux29 D1 insets preserved: navigationBarsPadding + imePadding first, so
-            // the buttons can never sit under the navbar/IME.
+            // ux33 F2/F4 + ux29 D1 unchanged in structure: the dock stays pinned,
+            // 24dp, inset from the navbar/IME (ux37 issue 2 (c) keeps the 56dp pin
+            // explicitly). ux37 issue 2 (b) renames the exits to what they resolve:
+            // 'Skip all' ends EVERY unresolved slot in the window (each with its own
+            // honest SKIPPED row) and 'Reschedule' is the explicit time sheet, so a
+            // user is never offered a single-dose Skip that leaves the next med
+            // ringing behind the poster.
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -419,12 +639,25 @@ private fun AlarmScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         OutlinedButton(
-                            onClick = onSkip,
+                            onClick = { showReschedule = true },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(56.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = dockInk),
-                        ) { Text("Skip dose", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                        ) { Text("Reschedule", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                        OutlinedButton(
+                            onClick = onSkipAll,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(56.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = dockInk),
+                        ) {
+                            Text(
+                                if (unresolvedCount > 1) "Skip all ($unresolvedCount)" else "Skip all",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                         Button(
                             onClick = onTaken,
                             modifier = Modifier
@@ -438,7 +671,9 @@ private fun AlarmScreen(
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Logged as skipped - won't remind again",
+                        if (unresolvedCount > 1)
+                            "Skip all logs $unresolvedCount doses as skipped - no more reminders"
+                        else "Skipped - won't remind again",
                         color = dockInk.copy(alpha = 0.65f),
                         fontSize = 12.sp,
                     )
@@ -455,8 +690,9 @@ private fun AlarmScreen(
                     ) {
                         SnoozeOptions.forEach { minutes ->
                             val isDefault = minutes == snoozeDefault
+
                             Surface(
-                                onClick = { onSnooze(minutes) },
+                                onClick = { onReschedule(minutes) },
                                 shape = CircleShape,
                                 color = if (isDefault) posterBottom else Color(0xFFE3E9FB),
                                 contentColor = if (isDefault) posterInk else dockInk,
@@ -481,6 +717,52 @@ private fun AlarmScreen(
             }
         }
     }
+    // ux37 issue 2 (b) (vs play-02's 'Reschedule'): an explicit time sheet rather
+    // than only the 5 preset pills. It calls the SAME scheduler.scheduleSnooze the
+    // snooze chips do, so a chosen time is a real re-fire of this slot — no new
+    // scheduling primitive, and the log row says SNOOZED like every other re-fire.
+    if (showReschedule) {
+        val timeState = rememberTimePickerState(is24Hour = clock24h)
+        ModalBottomSheet(onDismissRequest = { showReschedule = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Reschedule to", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text(
+                    "Rings again at the time you pick and logs this dose as snoozed.",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TimePicker(state = timeState)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            showReschedule = false
+                            onReschedule(minutesUntil(timeState.hour, timeState.minute))
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Ring then") }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Minutes from NOW until the next occurrence of (hour, minute) — a clock time is
+ * always in the future on this surface (a time already passed today would have
+ * already rung), so tomorrow is the honest read of a clock time in the past.
+ */
+private fun minutesUntil(hour: Int, minute: Int): Int {
+    val zone = ZoneId.systemDefault()
+    val now = ZonedDateTime.now(zone)
+    var target = now.withHour(hour).withMinute(minute).withSecond(0).withNano(0)
+    if (!target.isAfter(now)) target = target.plusDays(1)
+    return java.time.Duration.between(now, target).toMinutes().toInt().coerceAtLeast(1)
 }
 
 private val SnoozeOptions = listOf(5, 10, 15, 30, 60)

@@ -4,7 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.hefner.pillo.PilloApp
+import com.hefner.pillo.ui.settings.SettingsViewModel
 import com.hefner.pillo.domain.Adherence
+import com.hefner.pillo.domain.DoseAction
 import com.hefner.pillo.domain.DayAdherence
 import com.hefner.pillo.domain.DoseLog
 import com.hefner.pillo.ui.util.TimeFmt
@@ -23,6 +25,22 @@ import java.time.format.DateTimeFormatter
 
 data class LogRow(val log: DoseLog, val dayLabel: String, val timeLabel: String)
 
+/**
+ * ux37 issue 6: one row's full detail. The list row only shows name/day/time; the
+ * sheet needs scheduled-vs-actual, the action, and what it did to stock — so the
+ * VM resolves all four (med lookups stay inside the VM, the screen stays dumb).
+ */
+data class LogDetail(
+    val log: DoseLog,
+    val scheduledLabel: String,
+    val loggedLabel: String,
+    /** Human stock delta, e.g. "-1 (25 -> 24)"; null when stock is unmanaged. */
+    val stockDelta: String?,
+)
+
+/** ux37 issue 6: a pickable med for the honest past-dose entry sheet. */
+data class PastMedOption(val id: Long, val name: String, val amount: String, val stockCount: Int, val tracked: Boolean)
+
 /** History list status filter (PRN = self-logged as-needed doses). */
 enum class StatusFilter { TAKEN, SKIPPED, SNOOZED, EXPIRED, PRN }
 
@@ -37,6 +55,8 @@ data class HistoryState(
     val filterStatus: StatusFilter? = null,
     /** (id, name) for every med present in history — drives the med filter chips. */
     val medOptions: List<Pair<Long, String>> = emptyList(),
+    /** ux37 issue 6: active meds offered by the "Add past dose" sheet. */
+    val pastMedOptions: List<PastMedOption> = emptyList(),
 )
 
 class HistoryViewModel(app: Application) : AndroidViewModel(app) {
@@ -61,6 +81,77 @@ class HistoryViewModel(app: Application) : AndroidViewModel(app) {
     fun setStatusFilter(filter: StatusFilter?) {
         filterStatus.value = filter
     }
+
+    /**
+     * ux37 issue 6: resolves one log into the detail sheet's data. Scheduled-vs-actual
+     * is the whole point of the layer — "the row said Taken, WHEN did it say it?" —
+     * and the stock delta is stated as a change, not re-derived from the log.
+     */
+    suspend fun detail(row: LogRow): LogDetail? {
+        val log = row.log
+        val zone = ZoneId.systemDefault()
+        val fmt = DateTimeFormatter.ofPattern("EEE, MMM d · h:mm a")
+        val scheduledLabel = if (log.scheduledAt > 0) {
+            Instant.ofEpochMilli(log.scheduledAt).atZone(zone).toLocalDateTime().format(fmt)
+        } else "As-needed (self-logged)"
+        val loggedLabel = Instant.ofEpochMilli(log.actionAt).atZone(zone)
+            .toLocalDateTime().format(fmt)
+        val med = container.repository.getMed(log.medId)
+        val delta: String? = if (log.action == DoseAction.TAKEN && med?.stockTrackingEnabled == true) {
+            val after = com.hefner.pillo.domain.StockLogic.decrementOnTaken(true, med.amount, med.stockCount)
+            val units = med.stockCount - after
+            "Stock -$units (now $after)"
+        } else null
+        return LogDetail(log, scheduledLabel, loggedLabel, delta)
+    }
+
+    /**
+     * ux37 issue 6: records an honest past dose from the sheet's (med, day, time).
+     * The slot key is the day+time the user picked; actionAt is NOW, which is what
+     * makes the row read as back-dated (see LogKinds) and therefore streak-invisible.
+     */
+    fun addPastDose(medId: Long, day: java.time.LocalDate, time: java.time.LocalTime) {
+        val zone = ZoneId.systemDefault()
+        val slotMillis = java.time.ZonedDateTime.of(day, time, zone).toInstant().toEpochMilli()
+        viewModelScope.launch {
+            val (written, stockAfter) =
+                container.repository.logManualPastDose(medId, slotMillis, System.currentTimeMillis())
+            val suffix = stockAfter?.let { " - $it left" } ?: ""
+            _snack.emit(
+                Snack(
+                    if (written) "Logged for that day$suffix — not counted in the streak"
+                    else "Already logged for that slot",
+                ),
+            )
+        }
+    }
+
+    /**
+     * ux37 issue 6: shares the log. Writes the SAME CSV the Settings Data section
+     * exports (one shape, no second format) into cacheDir and hands the chooser an
+     * ACTION_SEND with a FileProvider URI, so the log travels without the app ever
+     * asking for storage. Returns a snackbar message, or null when the chooser is up.
+     */
+    suspend fun shareCsv(context: android.content.Context): String? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val file = java.io.File(context.cacheDir, "pillo-history-${System.currentTimeMillis()}.csv")
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context, "${context.packageName}.fileprovider", file,
+            )
+            SettingsViewModel.exportCsvTo(container, context, uri)
+            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "text/csv"
+                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                putExtra(
+                    android.content.Intent.EXTRA_SUBJECT,
+                    "Pillo dose log - " +
+                        java.time.LocalDate.now().toString(),
+                )
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(android.content.Intent.createChooser(intent, "Share dose log"))
+            null
+        }
 
     /** Undoes a dose action (scheduled or PRN — PRN rows key on their action millis). */
     fun undo(log: DoseLog) {
@@ -105,6 +196,15 @@ class HistoryViewModel(app: Application) : AndroidViewModel(app) {
             filterMedId = medFilter,
             filterStatus = statusFilter,
             medOptions = logs.map { it.medId to it.medName }.distinct().sortedBy { it.second },
+            pastMedOptions = meds.filter { it.active }.map { med ->
+                PastMedOption(
+                    id = med.id,
+                    name = med.name,
+                    amount = med.amount,
+                    stockCount = med.stockCount,
+                    tracked = med.stockTrackingEnabled,
+                )
+            }.sortedBy { it.name },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryState())
 }

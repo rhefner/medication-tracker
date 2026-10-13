@@ -110,6 +110,53 @@ class Repository(
     }
 
     /**
+     * ux37 issue 6: the honest past-dose entry. History is the only place a user can
+     * say "I took that three days ago", so it must write a real row:
+     *  - one TAKEN log keyed on the picked slot (so Undo/CSV/adherence-by-day all work);
+     *  - stock is decremented exactly like any other take, so the bottle stays truthful;
+     *  - NO scheduler.scheduleNext — a back-fill describes the past and must not
+     *    re-anchor the medication's forward schedule;
+     *  - the log is derived as back-dated (see [LogKinds]), which is what keeps the
+     *    streak honest while still showing the dose in History and the calendar badge.
+     * Returns (written, stockAfter) like logDose, so the caller can report honestly.
+     */
+    suspend fun logManualPastDose(
+        medId: Long,
+        slotMillis: Long,
+        actionAtMillis: Long,
+    ): Pair<Boolean, Int?> {
+        val containerMed = getMed(medId) ?: return false to null
+        val (written, stockAfter) = db.withTransaction {
+            if (dao.findLog(medId, slotMillis) != null) {
+                return@withTransaction Triple(false, null, null)
+            }
+            dao.insertLog(
+                DoseLogEntity(
+                    medId = medId,
+                    medName = containerMed.name,
+                    scheduledAt = slotMillis,
+                    actionAt = actionAtMillis,
+                    action = DoseAction.TAKEN.name,
+                    prn = false,
+                ),
+            )
+            var after: Int? = null
+            if (containerMed.stockTrackingEnabled) {
+                val entity = dao.getMed(medId)
+                val oldStock = entity?.stockCount ?: containerMed.stockCount
+                val newStock = StockLogic.decrementOnTaken(true, containerMed.amount, oldStock)
+                dao.updateStock(medId, newStock)
+                after = newStock
+            }
+            Triple(true, null, after)
+        }
+        // Deliberately NO scheduler.scheduleNext(...) — a past-dated entry must not
+        // move the med's future alarms. Widget refresh only.
+        if (written) refreshNextDoseWidgets(context)
+        return written to stockAfter
+    }
+
+    /**
      * Reverts a dose action (undo). Works for scheduled AND PRN logs.
      * Returns true only when a log row was actually deleted; false = nothing to undo.
      * A successful undo refreshes the next-dose widget so it stops showing the

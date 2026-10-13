@@ -3,59 +3,101 @@ package com.hefner.pillo.ui.history
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.scaleIn
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Card
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MediumTopAppBar
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumTopAppBar
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hefner.pillo.domain.DoseAction
+import com.hefner.pillo.ui.components.AddRow
 import com.hefner.pillo.ui.components.HeroEmptyState
+import com.hefner.pillo.ui.components.RowGroupPanel
+import com.hefner.pillo.ui.theme.pilloBrand
 import com.hefner.pillo.ui.components.SectionEyebrow
 import com.hefner.pillo.ui.components.SectionHeader
 import com.hefner.pillo.ui.components.StatCard
 import com.hefner.pillo.ui.util.StatusBadge
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
 
+/**
+ * The day's log, with a destination. Before ux37 the rows stopped being interactive
+ * the moment they rendered, so "what exactly happened, and what can I fix?" had no
+ * in-app answer, and a past dose could not be recorded honestly anywhere (the
+ * calendar deliberately blocks backfill, so the log was write-only-from-now-on).
+ * Three things change the screen's shape, all inside the review's scope and none of
+ * them new architecture:
+ *  - each row opens a `log/{logId}` detail sheet (play-04's "View details"). Undo
+ *    stays behind today's gate, so the destination is a read layer, not a write path;
+ *  - one explicit, labelled "Add past dose" entry, so honesty lives in the log
+ *    rather than being forced through the adherence-blocking calendar surface;
+ *  - a share action in the top bar exporting the log the user is currently looking
+ *    at (Settings' CSV export is three levels away for the task the log invites).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
@@ -65,16 +107,44 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
 
     // ux30 E2a: Undo only makes sense while today's schedule is still fresh —
     // gate the inline button to rows whose day label is today's.
-    val todayLabel = java.time.LocalDate.now()
-        .format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d"))
+    val todayLabel = LocalDate.now().format(DateTimeFormatter.ofPattern("EEE, MMM d"))
+
+    // ux37 issue 6: the log's destination. One row of UI state and one suspend
+    // lookup — no new nav route, because the data is exactly one log row wide.
+    var detailRow by remember { mutableStateOf<LogRow?>(null) }
+    var detail by remember { mutableStateOf<LogDetail?>(null) }
+    var showPastDose by remember { mutableStateOf(false) }
+
+    LaunchedEffect(detailRow?.log?.id) {
+        val row = detailRow
+        detail = row?.let { viewModel.detail(it) }
+    }
+
     // Snackbar feedback for undo (feedback only; Undo action stays inline per row).
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         viewModel.snack.collect { event ->
             snackbarHostState.showSnackbar(
                 message = event.message,
                 duration = SnackbarDuration.Short,
             )
+        }
+    }
+
+    // ux37 issue 6 (vs play-04's Record header): the log is shareable. One source of
+    // truth for the CSV shape — the same SettingsViewModel export the Data section
+    // owns — aimed at a cache file, so there is no second export format and no
+    // storage permission. The title names the window the user is looking at.
+    fun shareLog() {
+        scope.launch {
+            val msg = runCatching {
+                viewModel.shareCsv(context)
+            }.getOrElse { "Sharing needs the log export to be available on this device" }
+            if (msg != null) {
+                snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+            }
         }
     }
 
@@ -90,6 +160,13 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                             "${state.rows.size} doses · last 90 days",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                    }
+                },
+                // ux37 issue 6 (vs play-04): the log's portability lives here, not
+                // three levels down under Settings.
+                actions = {
+                    IconButton(onClick = { shareLog() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Icon(Icons.Default.Share, contentDescription = "Share log")
                     }
                 },
                 scrollBehavior = scrollBehavior,
@@ -108,8 +185,7 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
-                // ux26 A1: shared StatCard (identical to Home's summary card —
-                // same labels, count-up values, and streak>=7 primaryContainer tint).
+                // ux26 A1: shared StatCard (identical to Home's summary card).
                 StatCard(
                     percent = state.percent,
                     streak = state.streak,
@@ -175,13 +251,9 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                 }
             }
             if (state.rows.isEmpty() && !state.loading) {
-                // ux36 issue 5 (vs play-01/05/08): History was the last tab whose
-                // empty state apologised — 40sp emoji + a caption — while Home,
-                // Calendar and Meds all got the ux34 H2 poster. Same treatment now,
-                // and the CTA goes back to the filter state the old caption merely
-                // *mentioned* ("check your filters"): if any filter is on, clear it.
-                // ux35 F4's scaleIn entrance (280ms) keeps the cadence identical to
-                // Home's hero so the four heroes arrive the same way.
+                // ux36 issue 5 + ux37 issue 6: the poster's CTA is the action that
+                // exists. Filters hide the rows -> clear them; nothing logged yet ->
+                // the honest past entry, which is exactly what this surface is for.
                 item(key = "history-empty-hero") {
                     var heroVisible by remember { mutableStateOf(false) }
                     LaunchedEffect(Unit) { heroVisible = true }
@@ -198,23 +270,20 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                             else
                                 "Doses you take land here, day by day",
                             emphasisWord = "logged",
-                            ctaLabel = if (filtersOn) "Clear filters" else null,
+                            ctaLabel = if (filtersOn) "Clear filters" else "Add past dose",
                             onCta = if (filtersOn) {
                                 {
                                     viewModel.setMedFilter(null)
                                     viewModel.setStatusFilter(null)
                                 }
-                            } else null,
+                            } else {
+                                { showPastDose = true }
+                            },
                         )
                     }
                 }
             }
-            // ux33 F7: History was a flat wall — each day gets a group header
-            // counting that day's doses. ux36 issue 3 hoists those headers OUT of
-            // the row loop and onto the shared SectionHeader, so a History day
-            // group is one glyph with the Meds buckets and Home's day buckets
-            // (the old inline Text was the bare titleSmall dialect with no
-            // hairline; grep showed History had zero HorizontalDivider imports).
+            // ux33 F7 / ux36 issue 3: the day groups own the shared SectionHeader.
             state.rows.map { it.dayLabel }.distinct().forEach { dayLabel ->
                 val dayCount = state.rows.count { it.dayLabel == dayLabel }
                 item(key = "hdr-day-$dayLabel") {
@@ -225,62 +294,334 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                     )
                 }
             }
-            itemsIndexed(state.rows, key = { _, row -> row.log.id }) { index, row ->
-                // ux21 V3b/c: distinct status hues (Snoozed=tertiary, Skipped=outline,
-                // Expired=error) + a 4dp leading stripe in the status colour, so rows
-                // read as triage cards instead of flat white cards.
-                val (label, color) = when (row.log.action) {
-                    com.hefner.pillo.domain.DoseAction.TAKEN -> "Taken" to MaterialTheme.colorScheme.primary
-                    com.hefner.pillo.domain.DoseAction.SKIPPED -> "Skipped" to MaterialTheme.colorScheme.outline
-                    com.hefner.pillo.domain.DoseAction.SNOOZED -> "Snoozed" to MaterialTheme.colorScheme.tertiary
-                    com.hefner.pillo.domain.DoseAction.EXPIRED -> "Expired" to MaterialTheme.colorScheme.error
+
+            // ux37 issue 6 (vs play-04): the honest past entry leads the panels, so
+            // it can never scroll under a day header. It only appears once there is
+            // a log to back-fill INTO and at least one active med to attribute to.
+            if (state.rows.isNotEmpty() && state.pastMedOptions.isNotEmpty()) {
+                item(key = "add-past-dose") {
+                    AddRow("Add past dose", onClick = { showPastDose = true })
                 }
-                // ux27 B3: mirror Home's DoseRow — stripe + weight(1f) text column
-                // (name/sub-line maxLines=1 + Ellipsis) + a fixed 132dp-min action
-                // slot so Undo+badge can never squeeze the name on ~360dp screens.
-                Card(modifier = Modifier.fillMaxWidth().animateItem()) {
-                    Row(
-                        modifier = Modifier
-                            .height(IntrinsicSize.Max)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .width(4.dp)
-                                .background(color),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                row.log.medName,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                "${row.dayLabel} · ${row.timeLabel}" + if (row.log.prn) " · PRN" else "",
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.widthIn(min = 132.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (row.log.scheduledAt > 0 && row.dayLabel == todayLabel) {
-                                TextButton(
-                                    onClick = { viewModel.undo(row.log) },
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                ) { Text("Undo") }
+            }
+
+            // ux37 issue 0 (vs play-04/07): each day group is ONE panel of
+            // hairline-divided rows, not one 20dp island per log. Row anatomy
+            // (stripe, weight(1f) column, 132dp action slot, StatusBadge) is
+            // unchanged — the panel owns the radius now.
+            // ux37 issue 6 (vs play-04's 'View details'): the whole row navigates to
+            // the detail sheet, so "what happened / what can I fix?" is answerable.
+            state.rows.map { it.dayLabel }.distinct().forEach { dayLabel ->
+                val dayRows = state.rows.filter { it.dayLabel == dayLabel }
+                item(key = "panel-day-$dayLabel") {
+                    RowGroupPanel(
+                        rows = dayRows.map { row ->
+                            Modifier.animateItem() to @Composable {
+                                HistoryRowContent(
+                                    row = row,
+                                    todayLabel = todayLabel,
+                                    onOpen = { detailRow = row },
+                                    onUndo = { viewModel.undo(row.log) },
+                                )
                             }
-                            StatusBadge(label, color)
-                        }
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    // ux37 issue 6: the log/{logId} destination, as a modal sheet. Deliberately not
+    // a nav route: the graph has no sheet host, the payload is one log row, and the
+    // row's own Undo gate must keep working.
+    detailRow?.let { row ->
+        ModalBottomSheet(onDismissRequest = { detailRow = null }) {
+            LogDetailSheet(
+                row = row,
+                detail = detail,
+                todayLabel = todayLabel,
+                onUndo = {
+                    viewModel.undo(row.log)
+                    detailRow = null
+                },
+                onDismiss = { detailRow = null },
+            )
+        }
+    }
+
+    if (showPastDose) {
+        PastDoseSheet(
+            state = state,
+            onDismiss = { showPastDose = false },
+            onSubmit = { medId, day, time ->
+                viewModel.addPastDose(medId, day, time)
+                showPastDose = false
+            },
+        )
+    }
+}
+
+/**
+ * A log row — now a destination. Anatomy is unchanged from ux27 B3 (4dp status
+ * stripe, weight(1f) text column, 132dp-min action slot so Undo+badge can never
+ * squeeze the name on ~360dp screens); only the panel around it and the click
+ * target changed. Undo stays the row's ONE inline action and stays gated to today.
+ */
+@Composable
+private fun HistoryRowContent(
+    row: LogRow,
+    todayLabel: String,
+    onOpen: () -> Unit,
+    onUndo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val (label, color) = when (row.log.action) {
+        // ux37 issue 1: green = "taken". In the dark scheme the taken hue lives on
+        // `secondary`, so this matches Home's StatusChip instead of reading whatever
+        // `primary` happens to be.
+        DoseAction.TAKEN -> "Taken" to (if (pilloBrand().isDark) MaterialTheme.colorScheme.secondary
+            else MaterialTheme.colorScheme.primary)
+        DoseAction.SKIPPED -> "Skipped" to MaterialTheme.colorScheme.outline
+        DoseAction.SNOOZED -> "Snoozed" to MaterialTheme.colorScheme.tertiary
+        DoseAction.EXPIRED -> "Expired" to MaterialTheme.colorScheme.error
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Max)
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(4.dp)
+                .background(color),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                row.log.medName,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            // ux37 issue 6: an out-of-band entry that renders exactly like a native
+            // row is a dishonest list, so "Back-dated" is stated on the row itself.
+            Text(
+                buildString {
+                    append(row.dayLabel).append(" · ").append(row.timeLabel)
+                    if (row.log.prn) append(" · PRN")
+                    if (row.log.manual) append(" · Back-dated")
+                },
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(
+            modifier = Modifier.widthIn(min = 132.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (row.log.scheduledAt > 0 && row.dayLabel == todayLabel) {
+                TextButton(
+                    onClick = onUndo,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("Undo") }
+            }
+            StatusBadge(label, color)
+        }
+    }
+}
+
+/** The `log/{logId}` layer: what happened, scheduled vs actual, and what it cost. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LogDetailSheet(
+    row: LogRow,
+    detail: LogDetail?,
+    todayLabel: String,
+    onUndo: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            row.log.medName,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        val status = when (row.log.action) {
+            DoseAction.TAKEN -> "Taken"
+            DoseAction.SKIPPED -> "Skipped"
+            DoseAction.SNOOZED -> "Snoozed"
+            DoseAction.EXPIRED -> "Expired"
+        }
+        StatusBadge(status, if (row.log.action == DoseAction.TAKEN) {
+            if (pilloBrand().isDark) MaterialTheme.colorScheme.secondary
+            else MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.outline
+        })
+        SectionHeader("The entry")
+        DetailLine("Scheduled", detail?.scheduledLabel ?: "—")
+        DetailLine("Logged", detail?.loggedLabel ?: "—")
+        if (row.log.manual) {
+            DetailLine(
+                "Entered later",
+                "You added this from History after the day passed, so it shows here " +
+                    "honestly and is not counted in your streak.",
+            )
+        }
+        if (row.log.prn) DetailLine("Type", "As-needed (self-logged)")
+        if (detail?.stockDelta != null) DetailLine("Stock", detail.stockDelta)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (row.log.scheduledAt > 0 && row.dayLabel == todayLabel) {
+                // The SAME gate as the inline button: Undo is only live while today
+                // is fresh. The sheet adds no new write path, by design.
+                Button(onClick = onUndo, modifier = Modifier.heightIn(min = 48.dp)) { Text("Undo") }
+            }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Close")
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailLine(label: String, value: String) {
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Text(
+            label.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(value, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** How far back the honest past entry may reach: the same window History shows. */
+private val pastDoseWindowDays = 90L
+
+/**
+ * The honest past-dose entry — med + day + time, writing ONE back-dated TAKEN row.
+ * The calendar keeps blocking past days on purpose; this is the single, explicit,
+ * labelled way to do it, the streak never sees the result, and the day can never be
+ * out of the window History can account for.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PastDoseSheet(
+    state: HistoryState,
+    onDismiss: () -> Unit,
+    onSubmit: (Long, LocalDate, LocalTime) -> Unit,
+) {
+    var medId by remember { mutableStateOf(state.pastMedOptions.firstOrNull()?.id) }
+    val zone = ZoneId.systemDefault()
+    val today = LocalDate.now(zone)
+    val windowStart = remember(today) { today.minusDays(pastDoseWindowDays - 1) }
+    var day by remember { mutableStateOf(today.minusDays(1)) }
+    val timeState = rememberTimePickerState(is24Hour = state.clock24h)
+    val futureDay = day.isAfter(today)
+    val tooOld = day.isBefore(windowStart)
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                "Add past dose",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                "For a dose you already took. It lands in History as back-dated and " +
+                    "never inflates your streak.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            SectionHeader("Medication")
+            // Radio rows: this is a single-select choice, and the picker has to read
+            // as a choice even when only one med is active.
+            state.pastMedOptions.forEach { opt ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable { medId = opt.id },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RadioButton(selected = opt.id == medId, onClick = { medId = opt.id })
+                    Text(opt.name, modifier = Modifier.weight(1f))
+                    if (opt.tracked) {
+                        Text(
+                            "Stock ${opt.stockCount}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
+            }
+
+            SectionHeader("Day")
+            // Steppers rather than a raw text field: a day typed wrong is a silent
+            // lie in the log, and a bounded stepper cannot lie.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = { if (day.isAfter(windowStart)) day = day.minusDays(1) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("Earlier") }
+                Text(
+                    day.format(DateTimeFormatter.ofPattern("EEE, MMM d")),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { if (day.isBefore(today)) day = day.plusDays(1) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("Later") }
+            }
+            Text(
+                listOfNotNull(
+                    "The window History shows (last ${pastDoseWindowDays} days)"
+                        .takeIf { true },
+                    if (futureDay) "Pick a day that already passed." else null,
+                    if (tooOld) "That day is older than the log window." else null,
+                ).joinToString(" "),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (futureDay || tooOld) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            SectionHeader("Time")
+            TimePicker(state = timeState)
+
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = medId != null && !futureDay && !tooOld,
+                    onClick = {
+                        medId?.let {
+                            onSubmit(it, day, LocalTime.of(timeState.hour, timeState.minute))
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("Log dose") }
+                TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
             }
         }
     }

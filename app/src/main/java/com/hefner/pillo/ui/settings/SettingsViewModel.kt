@@ -105,7 +105,20 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
      * on the main thread, so the DB reads and file I/O must hop off it.
      */
     suspend fun exportCsv(context: android.content.Context, uri: android.net.Uri): Unit =
-        withContext(kotlinx.coroutines.Dispatchers.IO) {
+        exportCsvTo(container, context, uri)
+
+    companion object {
+        /**
+         * ux37 issue 6: the ONE CSV writer, now shared. History's share action points
+         * this at a cache file instead of a SAF URI, so the log the user shares is
+         * byte-identical to the log Settings exports — no second export format that
+         * could drift, and no new permission.
+         */
+        suspend fun exportCsvTo(
+            container: com.hefner.pillo.AppContainer,
+            context: android.content.Context,
+            uri: android.net.Uri,
+        ): Unit = withContext(kotlinx.coroutines.Dispatchers.IO) {
         val meds = container.repository.getAllMeds()
         val logs = container.repository.getAllLogs()
         context.contentResolver.openOutputStream(uri)?.use { out ->
@@ -138,5 +151,6 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         } ?: error("Could not open output stream")
+        }
     }
 }

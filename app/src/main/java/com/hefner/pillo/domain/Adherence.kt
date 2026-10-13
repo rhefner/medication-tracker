@@ -52,6 +52,11 @@ object Adherence {
     ): List<DayAdherence> {
         val takenByDay = logs
             .filter { !it.prn && it.action == DoseAction.TAKEN && it.scheduledAt >= 0 }
+            // ux37 issue 6: a manually back-dated dose is an honest History entry
+            // but NOT streak credit — nothing reminded the user that day, so letting
+            // a late memory complete a day would buy the streak with memory instead
+            // of adherence (the same reason the calendar blocks past-day Take/Skip).
+            .filter { !it.manual }
             .groupBy {
                 // Credit the dose to the day of its SCHEDULED slot, not when it was taken,
                 // so a dose taken after midnight counts for the correct day.

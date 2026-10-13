@@ -16,6 +16,9 @@ enum class ScheduleType { DAILY, WEEKLY, INTERVAL, PRN }
  * An *occurrence* is one moment a dose is due, e.g. DAILY with times [08:00, 20:00]
  * fires twice a day. PRN (as-needed) medications have no scheduled occurrences.
  */
+/** The window's walk bound (see [Schedule.recentOccurrences]). */
+private const val MAX_RECENT_SLOTS = 64L
+
 data class Schedule(
     val type: ScheduleType,
     val times: List<LocalTime> = emptyList(),
@@ -91,7 +94,34 @@ data class Schedule(
         return null
     }
 
-    /** Latest occurrence moment strictly before [at], or null. */
+    /**
+     * ux37 issue 2: the slots of a schedule in (since, upTo] — the alarm's own slot
+     * is `upTo`, so including it is what makes "Skip all" honest about the dose that
+     * is actually ringing; a slot already logged is not excluded here, the CALLER
+     * checks the log table for that — used by the alarm's
+     * "Skip all" to enumerate the window it is actually responsible for. Bounded
+     * walk (never more than [MAX_RECENT_SLOTS]) so an INTERVAL med with a long gap
+     * can't make the alarm loop over months of dates.
+     */
+    fun recentOccurrences(upTo: ZonedDateTime, since: ZonedDateTime): List<ZonedDateTime> {
+        if (!isActive()) return emptyList()
+        val out = mutableListOf<ZonedDateTime>()
+        // Walk the chain of occurrences backwards: `cursor` is one second after the
+        // slot we already collected, so previousOccurrence walks the schedule back
+        // one real slot each pass instead of returning the same slot forever.
+        // `upTo` is INCLUSIVE, so the walk starts one second after it and the first
+        // previousOccurrence lands on (or before) the ceiling slot itself.
+        var cursor = upTo.plusSeconds(1)
+        var steps = 0
+        while (steps++ < MAX_RECENT_SLOTS) {
+            val prev = previousOccurrence(cursor) ?: break
+            if (prev < since) break
+            out += prev
+            cursor = prev.minusSeconds(1)
+        }
+        return out.distinctBy { it.toInstant().toEpochMilli() }.sortedBy { it.toInstant().toEpochMilli() }
+    }
+
     fun previousOccurrence(at: ZonedDateTime): ZonedDateTime? {
         if (!isActive()) return null
         var date = at.toLocalDate()

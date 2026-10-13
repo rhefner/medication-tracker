@@ -67,6 +67,14 @@ val primaryContainerDark = Color(0xFF005300)
 val onSurfaceDark = Color(0xFFE2E2E9)
 val onSurfaceVariantDark = Color(0xFFC0C7CE)
 
+// ux37 issue 1 (vs play-04): dark had NO blue container at all — `secondaryContainer`
+// appeared only in the light scheme (old :102), so every consumer of that selection
+// slot fell back to nothing and the dark day-disc / selection wash read as grey.
+// This is the dark rung of the light scheme's LightBrandBlueContainer pair, so the
+// today disc and the selected-day wash are BLUE on both schemes.
+private val DarkBrandBlueContainer = Color(0xFF1B2E5E)
+private val DarkBrandBlueOnContainer = Color(0xFFDCE4FF)
+
 // ux36 issue 1 (vs play-01/02/04): these three are the brand-navy canvas — the
 // previous grey-black (0F1115 / 171A1F / 252A31) had zero navy on it. Semantic
 // hues (green primary, error, tertiary) are untouched; see [DarkColors].
@@ -79,6 +87,13 @@ private val DarkColors = darkColorScheme(
     onPrimary = Color(0xFF003909),
     primaryContainer = primaryContainerDark,
     onPrimaryContainer = Color(0xFF97F799),
+    // ux37 issue 1 (vs play-04): dark ships no blue surface slot, so the today disc
+    // and selection washes (CalendarScreen's day circles) had nothing blue to read.
+    // Green stays the "taken" semantic on `secondary`/`secondaryContainer` — that
+    // rule is what lets blue mean "you are here / adherence" in BOTH schemes. The
+    // brand blue itself is consumed from [PilloBrand] for ink/rings/washes.
+    secondaryContainer = DarkBrandBlueContainer,
+    onSecondaryContainer = DarkBrandBlueOnContainer,
     errorContainer = errorContainerDark,
     onErrorContainer = Color(0xFFFFB4AB),
     background = DarkBrandBackground,
@@ -113,6 +128,17 @@ private val LightColors = lightColorScheme(
 )
 
 /**
+ * ux37 issue 1 (vs play-02/04): a brand blue that is legible as INK on its own
+ * canvas. play-02/04 show selection ink reading bright blue over navy, but the
+ * bright-end brand blue is ~1.6:1 on the dark navy canvas (and 8.6:1 in light),
+ * so "read pilloBrand().blue for selection" would ship invisible Due-chip ink and
+ * a faint ring on exactly the dark theme this pass is about. Same two-rung rule as
+ * [PilloBrand.yellowOnSurface]: bright for fills/washes, legible for ink/values.
+ */
+private val LightBrandBlueInk = Color(0xFF1C3CA0)   // == LightBrandBlue
+private val DarkBrandBlueInk = Color(0xFFA9C3FF)
+
+/**
  * Brand ramp tokens resolved per color scheme. The alarm (audited-decorative) and
  * the hero gradient read their blues/yellows from here so the poster ramp has
  * exactly one source (ux35 F0: replace the 0xFF hardcodes with shared tokens).
@@ -125,6 +151,10 @@ private val LightColors = lightColorScheme(
  * ux36 issue 1 (vs play-07): [yellowOnSurface] is the yellow for values sitting on
  * a plain surface. The poster yellow is pale by design (it glows on navy) and would
  * be unreadable on white, so the emphasis vocabulary has two rungs off one token.
+ *
+ * ux37 issue 1 (vs play-02/04): [blueOnSurface] is the same two-rung rule for the
+ * brand's own blue — bright for fills/washes/heat, legible for selection/progress
+ * ink on the canvas the poster ramp itself paints.
  */
 data class PilloBrand(
     /** Deep end of the poster ramp — the navy canvas. */
@@ -145,6 +175,8 @@ data class PilloBrand(
     val isDark: Boolean = false,
     /** Yellow for emphasis VALUES on ordinary (non-poster) surfaces. */
     val yellowOnSurface: Color = yellow,
+    /** Legible brand blue for INK: selection, progress, metric values. */
+    val blueOnSurface: Color = blue,
 )
 
 private val LightBrand = PilloBrand(
@@ -154,6 +186,7 @@ private val LightBrand = PilloBrand(
     yellowInk = Color(0xFF4E3D00),
     deepNavy = BrandNavy,
     yellowOnSurface = BrandYellowOnSurfaceLight,
+    blueOnSurface = LightBrandBlueInk,
     isDark = false,
 )
 
@@ -167,6 +200,7 @@ private val DarkBrand = PilloBrand(
     yellowInk = Color(0xFF3B3000),
     deepNavy = Color(0xFF0B1B3F),
     yellowOnSurface = BrandYellowOnSurfaceDark,
+    blueOnSurface = DarkBrandBlueInk,
     isDark = true,
 )
 

@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.domain.ScheduleType
+import com.hefner.pillo.ui.components.RowGroupPanel
 import com.hefner.pillo.ui.home.rememberMotionReduced
 import com.hefner.pillo.ui.components.MedIconChip
 import com.hefner.pillo.ui.components.SectionHeader
@@ -334,38 +335,10 @@ private fun MedRowContent(
         }
     }
 
-/**
- * ux36 issue 2 (vs play-04/07): one rounded panel carrying hairline-divided rows.
- * Pillo's tracker lists are never a stack of separate cards — play-07 shows a
- * single off-white panel whose rows are separated by light dividers (and whose
- * '+ Add Trackers' row lives inside it), so every list group now renders through
- * this: a Card on the ladder's 20dp card rung, with the row CONTENT stacked inside
- * and an outlineVariant hairline between adjacent rows (never above the first row
- * or below the last, so the panel edge stays clean).
- *
- * Rows arrive as (modifier, content) pairs rather than a ColumnScope slot because
- * the hairline has to sit BETWEEN them and a slot can't know its own position —
- * this keeps each row's own modifier (animateItem, fillMaxWidth) intact.
- */
-@Composable
-private fun RowGroupPanel(
-    rows: List<Pair<Modifier, @Composable () -> Unit>>,
-    modifier: Modifier = Modifier,
-) {
-    Card(modifier = modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            rows.forEachIndexed { index, (rowModifier, rowContent) ->
-                if (index > 0) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 14.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
-                }
-                Box(modifier = rowModifier.fillMaxWidth()) { rowContent() }
-            }
-        }
-    }
-}
+// ux37 issue 0: RowGroupPanel moved OUT to ui/components/RowGroupPanel.kt — the
+// same panel grammar now drives Home's day buckets + PRN block, History's day
+// groups, Calendar's selected-day slots and Settings' preference rows, not just
+// this screen. Meds keeps its call sites unchanged.
 
 /**
  * ux36 issue 2 (vs play-07): '+ Add medication' as row 0 INSIDE the first group
