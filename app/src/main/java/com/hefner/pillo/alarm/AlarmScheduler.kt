@@ -70,11 +70,35 @@ class AlarmScheduler(private val context: Context) {
      * needs. play-02's poster says pick a time and nothing is logged — a REMINDER, not
      * a SNOOZE that stamps an action. So the current slot is torn down and a plain
      * MAIN alarm rings at [atMillis]; the log row is left untouched.
+     *
+     * ux39 issue 3 (2): the plan is also recorded in prefs, under its own
+     * [com.hefner.pillo.ui.widget.NextDoseCalc] readable key. That calc can only read a
+     * schedule's own occurrences, so a reminder planned EARLIER than the next scheduled
+     * slot was invisible to the widget by construction — the poster said "reminds you then"
+     * while the metric that names the next dose kept showing the old one. The record is
+     * cleared by [cancel], so no dead plan can outlive the alarm.
      */
     fun planReminder(medId: Long, schedule: Schedule?, currentSlotMillis: Long, atMillis: Long) {
         if (atMillis <= System.currentTimeMillis()) return
         cancel(medId, schedule)
         arm(medId, atMillis, AlarmReceiver.KIND_MAIN, atMillis)
+        prefs.edit().putLong(plannedKey(medId), atMillis).apply()
+    }
+
+    /**
+     * ux39 issue 3 (2): every armed plan this process/prefs knows about, as
+     * (medId, atMillis) pairs. Prefs survives process death and restarts, so the
+     * widget's claim about "next dose" is true even for a plan armed hours earlier.
+     */
+    fun plannedReminders(): List<Pair<Long, Long>> {
+        val out = mutableListOf<Pair<Long, Long>>()
+        for ((key, value) in prefs.all) {
+            if (!key.startsWith(PLANNED_PREFIX)) continue
+            val id = key.removePrefix(PLANNED_PREFIX).toLongOrNull() ?: continue
+            val at = value as? Long ?: continue
+            if (at > System.currentTimeMillis()) out += id to at
+        }
+        return out
     }
 
     /**
@@ -105,7 +129,7 @@ class AlarmScheduler(private val context: Context) {
      */
     fun cancel(medId: Long, schedule: Schedule? = null) {
         val candidates = ((armed.remove(medId) ?: emptySet()) + persistedArmed(medId)).toMutableSet()
-        prefs.edit().remove(armedKey(medId)).apply()
+        prefs.edit().remove(armedKey(medId)).remove(plannedKey(medId)).apply()
         if (schedule != null) {
             var cursor = ZonedDateTime.now()
             repeat(CANCEL_CANDIDATE_SLOTS) {
@@ -170,6 +194,9 @@ class AlarmScheduler(private val context: Context) {
 
     private fun armedKey(medId: Long) = "armed_$medId"
 
+    /** ux39 issue 3 (2): the key holding a med's one planned reminder, if any. */
+    private fun plannedKey(medId: Long) = PLANNED_PREFIX + medId
+
     /** Parses the persisted "slot:kind" pairs for [medId] (survives process restarts). */
     private fun persistedArmed(medId: Long): Set<Pair<Long, String>> =
         prefs.getString(armedKey(medId), "")
@@ -213,5 +240,7 @@ class AlarmScheduler(private val context: Context) {
         private const val KEY_KEEPER_ARMED_AT = "keeper_armed_at"
         private const val CANCEL_CANDIDATE_SLOTS = 4
         private const val ARMED_PERSIST_CAP = 32
+        /** ux39 issue 3 (2): prefs prefix for a med's planned-reminder timestamp. */
+        const val PLANNED_PREFIX = "planned_"
     }
 }

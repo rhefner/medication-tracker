@@ -66,6 +66,7 @@ import com.hefner.pillo.data.SettingsStore
 import com.hefner.pillo.ui.calendar.CalendarScreen
 import com.hefner.pillo.ui.history.HistoryScreen
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.ui.home.PlanLaunch
 import com.hefner.pillo.ui.home.HomeScreen
@@ -76,6 +77,7 @@ import com.hefner.pillo.ui.meds.MedsScreen
 import com.hefner.pillo.ui.settings.SettingsScreen
 import com.hefner.pillo.ui.theme.PilloTheme
 import com.hefner.pillo.ui.theme.pilloBrand
+import com.hefner.pillo.ui.theme.panel
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -136,7 +138,10 @@ class PilloMainActivity : ComponentActivity() {
         val meds = intent?.getLongArrayExtra(
             com.hefner.pillo.alarm.AlarmActivity.EXTRA_PLAN_MEDS,
         )?.toList().orEmpty()
-        if (slots.isNotEmpty()) com.hefner.pillo.ui.home.PlanLaunch.offer(slots, meds)
+        val day = intent?.getStringExtra(
+            com.hefner.pillo.alarm.AlarmActivity.EXTRA_PLAN_DAY,
+        )
+        if (slots.isNotEmpty()) PlanLaunch.offer(slots, meds, day)
     }
 
     private fun refreshPerms() {
@@ -171,7 +176,9 @@ class PilloMainActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 8.dp, vertical = 8.dp),
-                        shape = MaterialTheme.shapes.large, // ux36 issue 6: 24dp = panel rung
+                        // ux39 issue 4 (2): named by its rung, not by the word that
+                        // happens to resolve to 24. The bar is a panel.
+                        shape = MaterialTheme.shapes.panel,
                         tonalElevation = 3.dp,
                         shadowElevation = 8.dp,
                         color = MaterialTheme.colorScheme.surface,
@@ -271,7 +278,19 @@ class PilloMainActivity : ComponentActivity() {
                     val plan = remember { PlanLaunch.take() }
                     val homeViewModel: HomeViewModel = viewModel()
                     LaunchedEffect(plan) {
-                        if (plan.first.isNotEmpty()) homeViewModel.showPlanWindow(plan.first, plan.second)
+                        if (plan.first.isNotEmpty()) {
+                            homeViewModel.showPlanWindow(plan.first, plan.second, plan.third)
+                        }
+                    }
+                    // ux39 issue 1 (2) (vs play-02): the callout advertises "the first
+                    // interaction anywhere clears it". ux38 could only clear it from
+                    // the card's own two taps, so leaving Home and coming back kept the
+                    // mailbox alive. Leaving the route is an interaction too, so it
+                    // clears here — which is what the sentence always claimed.
+                    DisposableEffect(Unit) {
+                        onDispose {
+                            runCatching { homeViewModel.onHomeLeft() }
+                        }
                     }
                     HomeScreen(
                         viewModel = homeViewModel,

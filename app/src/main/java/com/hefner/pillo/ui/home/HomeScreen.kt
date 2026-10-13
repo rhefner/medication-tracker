@@ -104,8 +104,13 @@ import com.hefner.pillo.ui.components.panelRow
 import com.hefner.pillo.ui.components.SectionHeader
 import com.hefner.pillo.ui.components.StatCard
 import com.hefner.pillo.ui.theme.pilloBrand
+import com.hefner.pillo.ui.theme.pilloGroupGap
 import com.hefner.pillo.ui.util.StatusBadge
+import com.hefner.pillo.ui.util.StatusVariant
 import com.hefner.pillo.ui.util.TimeFmt
+import com.hefner.pillo.ui.util.pilloRowLabel
+import com.hefner.pillo.ui.util.pilloRowMeta
+import com.hefner.pillo.ui.util.pilloRowValue
 
 /**
  * ux35 F4: prefers-reduced-motion gate — the animations this iteration adds read
@@ -259,7 +264,7 @@ fun HomeScreen(
             // reference separates panels by 8dp and lets the panel's own dividers do
             // the separating inside it; here every gap was 10dp, so header->panel,
             // panel->panel and panel->header read identically.
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(pilloGroupGap()),
         ) {
             if (showOnboarding) {
                 item(key = "onboarding") {
@@ -523,10 +528,15 @@ fun HomeScreen(
                             // ux38 issue 2 (c): named, not counted. The poster already
                             // showed the number; the app it sent you to can name the
                             // meds behind it, which is what makes the visit land.
+                            // ux39 issue 1 (3): EXTRA_PLAN_DAY now says what it means.
+                            // When the poster's window is not today, the callout states
+                            // the day instead of letting an unread intent extra quietly
+                            // promise a date it never shows.
                             Text(
                                 "Reminders you stepped away from - " +
                                     planNames.take(3).joinToString(", ") +
-                                    if (planNames.size > 3) " +${planNames.size - 3}" else "",
+                                    if (planNames.size > 3) " +${planNames.size - 3}" else "" +
+                                    (state.highlightedDayLabel?.let { " ($it)" } ?: ""),
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f),
                             )
@@ -607,9 +617,11 @@ fun HomeScreen(
                 // celebration / refill / battery / missed cards stay CARDS: those are
                 // alerts, not list rows.
                 item(key = "panel-${group.label}") {
-                    // ux37 issue 5 (vs play-07): Home's ONE add control is this
-                    // bucket's row 0 (the deleted FAB's job; ux35 F3 did exactly
-                    // this on Meds and left Home unexamined).
+                    // ux39 issue 1 (1) (vs play-02): the poster's slot set is read as
+                    // DATA here, not only as an effect key. ux38's handoff counted a
+                    // window, sent the user to it, and left the rows themselves plain
+                    // — arriving from a poster read like opening the app.
+                    val stepped = state.highlightedSlots
                     val addRow: PanelRow? =
                         if (groupLabelIndex[group.label] == 0) {
                             PanelRow(Modifier.animateItem(), null) { AddRow("Add medication", onAddMed) }
@@ -635,6 +647,7 @@ fun HomeScreen(
                                     onSkip = { viewModel.skip(dose.med, dose.slotMillis) },
                                     onUndo = { viewModel.undo(dose.med.id, dose.slotMillis) },
                                     onOpen = { onEditMed(dose.med.id, null) },
+                                    steppedAway = dose.slotMillis in stepped,
                                 )
                             }
                         },
@@ -900,6 +913,14 @@ private fun DoseRow(
     onSkip: () -> Unit,
     onUndo: () -> Unit,
     onOpen: () -> Unit,
+    /**
+     * ux39 issue 1 (1/4) (vs play-02): the poster's handoff used to land as a card that
+     * NAMED the rows while the list underneath stayed untouched. Rows that are part of
+     * that window now wear the same DUE wash Home already owns, plus one short meta
+     * line, so 'View medications' arrives on marked rows rather than a list that never
+     * changed.
+     */
+    steppedAway: Boolean = false,
 ) {
     val time = TimeFmt.format(dose.slotMillis, clock24h)
     // ux33 F5: state-tinted rows (energy, play-02/04 parity) — a DUE slot wears a
@@ -909,9 +930,12 @@ private fun DoseRow(
     // day's-wash stays blue on a dark-OS device. Green stays the taken semantic.
     // ux33 F8: trailing stock chip when tracked and low, error-tinted.
     val brand = pilloBrand()
-    val rowTint = when (dose.status) {
-        DoseUiStatus.DUE -> brand.blueOnSurface.copy(alpha = 0.10f)
-        DoseUiStatus.MISSED -> MaterialTheme.colorScheme.error.copy(alpha = 0.10f)
+    val rowTint = when {
+        // ux39 issue 1: a stepped-away slot reads DUE-washed regardless of its bucket,
+        // because that is the wash this app already uses to mean "this one is live".
+        steppedAway -> brand.blueOnSurface.copy(alpha = 0.10f)
+        dose.status == DoseUiStatus.DUE -> brand.blueOnSurface.copy(alpha = 0.10f)
+        dose.status == DoseUiStatus.MISSED -> MaterialTheme.colorScheme.error.copy(alpha = 0.10f)
         else -> MaterialTheme.colorScheme.surface
     }
     val stockLeft = if (dose.med.stockTrackingEnabled && dose.med.stockCount >= 0) dose.med.stockCount else null
@@ -933,36 +957,55 @@ private fun DoseRow(
             val done = dose.status == DoseUiStatus.TAKEN || dose.status == DoseUiStatus.LATE
             MedIconChip(dose.med.iconKey, dose.med.colorArgb, dimmed = done)
             Column(modifier = Modifier.weight(1f, fill = false)) {
-                Text(dose.med.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // ux39 issue 2 (3): play-07's row is icon + name + ONE short meta. The
+                // name keeps two lines (a med called "Metformin HCl ER" is real), but
+                // the type now scales with the device, so the two-line case that the
+                // ux38 min-height rule was written for is fixed on BOTH halves — box
+                // and glyphs — instead of only the box.
+                Text(
+                    dose.med.name,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = pilloRowLabel(),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // ux39 issue 2 (1) (vs play-07): the status is a CHIP here, exactly as
+                // CalendarScreen already does it, so the meta line stays one short
+                // string. `· Back-dated` as prose inside a Box that has a min and no
+                // max is where honesty becomes ellipsis; the chip is the same fact.
                 val sub = listOf(
                     dose.med.strength.takeIf { it.isNotBlank() },
                     dose.med.amount.takeIf { it.isNotBlank() },
                 ).filterNotNull().joinToString(" · ").ifBlank { null }
-                Row {
-                    // ux26 A4: sub-line demoted to onSurfaceVariant (title > sub-line).
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
                         time,
                         style = MaterialTheme.typography.bodySmall,
+                        fontSize = pilloRowValue(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    // ux38 issue 3 (1/4): the row's scheduled time stays what it was,
-                    // and the fact that the LOG is out of band rides next to it. This
-                    // is the same "· Back-dated" fact History's row meta carries, so
-                    // Home no longer tells a different story about the same dose.
                     if (dose.backfilled) {
-                        Text(
-                            " · Back-dated",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
+                        StatusBadge(StatusVariant.BackDated)
                     }
                     if (sub != null) {
-                        Spacer(Modifier.width(8.dp))
                         Text(
                             sub,
                             style = MaterialTheme.typography.bodySmall,
+                            fontSize = pilloRowMeta(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                    // ux39 issue 1: the poster's rows say so. One short meta, same
+                    // chip-first vocabulary the rest of the fix asks for.
+                    if (steppedAway) {
+                        StatusBadge("Stepped away", brand.blueOnSurface)
                     }
                 }
             }
@@ -1054,7 +1097,10 @@ private fun DoseActionsBlock(
         ),
         contentAlignment = Alignment.CenterEnd,
     ) {
-        val pending = status == DoseUiStatus.DUE || status == DoseUiStatus.MISSED
+        // ux39 issue 2 (5): a SNOOZED slot is still unresolved — the wake-up it is
+        // waiting on is a reminder, not a decision — so it keeps the pending layer.
+        val pending = status == DoseUiStatus.DUE || status == DoseUiStatus.MISSED ||
+            status == DoseUiStatus.SNOOZED
         if (pending) {
             Column(horizontalAlignment = Alignment.End) {
                 if (status == DoseUiStatus.MISSED) {
@@ -1168,6 +1214,9 @@ private fun StatusChip(status: DoseUiStatus) {
         // ux21 V3b: distinct hues — Skipped reads desaturated instead of
         // duplicating the Taken/Taken-adjacent greys.
         DoseUiStatus.SKIPPED -> "Skipped" to MaterialTheme.colorScheme.outline
+        // ux39 issue 2 (5): the rung ux38's statusFor lacked. Home can now say the
+        // fact instead of relabelling a pending dose as DUE.
+        DoseUiStatus.SNOOZED -> "Snoozed" to MaterialTheme.colorScheme.tertiary
     }
     // Non-interactive badge: no ripple, no click handling, doesn't announce as a button.
     StatusBadge(label, color)

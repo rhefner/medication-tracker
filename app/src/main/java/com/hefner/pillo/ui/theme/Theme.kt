@@ -15,6 +15,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
@@ -218,23 +219,81 @@ private val DarkBrand = PilloBrand(
  * where they are sub-panel rungs (ScheduleRow 16) — see docs/iter36b.
  */
 private val PilloShapes = Shapes(
-    extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    extraSmall = RoundedCornerShape(PilloRadius.chip),
+    small = RoundedCornerShape(PilloRadius.chip),
+    medium = RoundedCornerShape(PilloRadius.card),
+    large = RoundedCornerShape(PilloRadius.panel),
+    extraLarge = RoundedCornerShape(PilloRadius.poster),
 )
+
+/**
+ * ux39 issue 4 (1) (vs play-07): the ladder was prose. ux38 shipped `shapes.panel`
+ * as `get() = large`, so "the panel is 24dp" was a statement about the WORD large —
+ * the same word the poster's dock takes — and nothing in the app could assert a rung,
+ * change one, or tell two of them apart. ux38's own report said it plainly: one name,
+ * two rungs, no owner.
+ *
+ * The numbers live here as constants instead, and every consumer reads them through
+ * `MaterialTheme.shapes` or these accessors. play-07's one-rounded-panel list,
+ * play-03's preset ladder inside a panel and play-06's wide outlined add all land on
+ * this one ladder rather than on literals someone else may already have moved.
+ */
+object PilloRadius {
+    /** Chips and small controls: <=12. */
+    val chip: Dp = 12.dp
+    /** The 17 bare `Card(` sites. */
+    val card: Dp = 20.dp
+    /** Panels, control strips, the skeleton — one rounded object, hairlines inside. */
+    val panel: Dp = 24.dp
+    /** MedEdit's preset rows: a rung under the panel that contains them. */
+    val preset: Dp = 16.dp
+    /** Posters (hero, alarm dock). */
+    val poster: Dp = 28.dp
+}
+
+/**
+ * ux39 issue 4 (2) (vs play-07): the lattice had no owner either — the 8dp group gap
+ * existed only as literals on two screens while Meds kept 10dp and Settings 12dp, so
+ * the "one rounded panel, 8dp apart" reference was a story about three files. Same
+ * shape as `pilloRowMinHeight`: a named accessor a consumer has to choose, so a grep
+ * finds every one of them.
+ */
+/** Gap between groups (LazyColumn / section stacks). */
+fun pilloGroupGap(): Dp = 8.dp
+
+/** A row's own horizontal inset — the divider inset and the chevron inset are one number. */
+fun pilloRowInset(): Dp = 14.dp
+
+/** MedEdit's preset-row radius, read from the ladder rather than spelled. */
+fun pilloPresetShape(): Shape = RoundedCornerShape(PilloRadius.preset)
 
 /**
  * ux38 issue 5 (vs play-07): ux36 documented the ladder `chip ≤12 < card 20 <
  * panel 24 < poster 28` but shipped the panel rung EMPTY — `RowGroupPanel` and
  * `PanelStrip` wore `shapes.medium` (20dp), which is the CARD rung, so the 17 bare
  * `Card(` sites and the panels rendered one radius and two rungs read as one. This
- * extension declares the rung and resolves it to `large` (24dp), so the ladder has
- * one honest owner and no duplicated literal.
+ * extension declares the rung.
+ *
+ * ux39 issue 4 (1): it now resolves through [PilloRadius.panel] rather than aliasing
+ * `large`, so the ladder's numbers are one set of constants that every rung reads.
+ * `large` still resolves to the same 24dp; it just no longer OWNS it, and neither does
+ * the poster's dock, which asked for `large` by word and got whatever the card rung
+ * happened to be renamed to. card/poster/preset get the same named getters here.
  */
 val Shapes.panel: Shape
-    get() = large
+    get() = RoundedCornerShape(PilloRadius.panel)
+
+/** ux39 issue 4 (1): the card rung named, so `Card(` sites have a stated owner. */
+val Shapes.card: Shape
+    get() = RoundedCornerShape(PilloRadius.card)
+
+/** ux39 issue 4 (1): the poster rung (hero, alarm dock) named. */
+val Shapes.poster: Shape
+    get() = RoundedCornerShape(PilloRadius.poster)
+
+/** ux39 issue 4 (1): MedEdit's preset rung (16dp) named. */
+val Shapes.preset: Shape
+    get() = RoundedCornerShape(PilloRadius.preset)
 
 /**
  * ux38 issue 5 (vs play-03/07/08): the divider token. play-03/07/08 measure their

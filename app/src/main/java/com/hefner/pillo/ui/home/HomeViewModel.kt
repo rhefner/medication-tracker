@@ -23,7 +23,13 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
-enum class DoseUiStatus { UPCOMING, DUE, MISSED, TAKEN, LATE, SKIPPED }
+/**
+ * ux39 issue 2 (5) (vs play-07): ux38 mapped a SNOOZED log straight onto DUE, so Home
+ * never had the word at all and a pending dose was relabelled by an entry that meant
+ * something else. play-07's row states the fact in its one meta line, so the rung
+ * exists here and `statusFor` says it instead of laundering it.
+ */
+enum class DoseUiStatus { UPCOMING, DUE, MISSED, TAKEN, LATE, SKIPPED, SNOOZED }
 
 data class DoseItem(
     val med: Medication,
@@ -75,6 +81,13 @@ data class HomeState(
     val highlightedSlots: Set<Long> = emptySet(),
     /** ux38 issue 2 (c): the meds behind the poster's window, so Home can name them. */
     val highlightedMedNames: List<String> = emptyList(),
+    /**
+     * ux39 issue 1 (3): the day the poster's window belongs to, ONLY when that is not
+     * today. An intent extra that nothing reads is an argument the app advertises and
+     * ignores; carrying it here makes the landing callout say the one thing the poster
+     * otherwise leaves ambiguous, which is the whole reason the extra exists.
+     */
+    val highlightedDayLabel: String? = null,
 )
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
@@ -87,16 +100,48 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val planSlots = kotlinx.coroutines.flow.MutableStateFlow<Set<Long>>(emptySet())
     private val planMeds = kotlinx.coroutines.flow.MutableStateFlow<List<Long>>(emptyList())
 
-    /** Called when the alarm poster launched the app on its window. */
-    fun showPlanWindow(slots: List<Long>, meds: List<Long> = emptyList()) {
-        planSlots.value = slots.toSet()
-        planMeds.value = meds.distinct()
+    /** ux39 issue 1 (3): the day the handoff carries, resolved once at delivery. */
+    private val planDay = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    /** ux39 issue 1 (3): only a non-today day needs a label. */
+    private fun dayLabel(raw: String?): String? = raw?.let { iso ->
+        runCatching {
+            val d = java.time.LocalDate.parse(iso)
+            if (d == java.time.LocalDate.now()) null
+            else d.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d"))
+        }.getOrNull()
     }
 
-    /** Clears the callout once the user navigates away / dismisses. */
+    /** Called when the alarm poster launched the app on its window. */
+    fun showPlanWindow(slots: List<Long>, meds: List<Long> = emptyList(), day: String? = null) {
+        planSlots.value = slots.toSet()
+        planMeds.value = meds.distinct()
+        planDay.value = dayLabel(day)
+    }
+
+    /**
+     * Clears the callout once the user navigates away / dismisses.
+     *
+     * ux39 issue 1 (2): this used to reset planSlots only, so the next `stateIn`
+     * emission repopulated `highlightedMedNames` from the untouched planMeds and the
+     * callout re-lit itself — 'Done' could not close what it advertised. Both halves of
+     * the handoff clear together, so "Done" means done and the promise that the first
+     * interaction anywhere clears it is true for both fields, not one.
+     */
     fun clearPlanWindow() {
         planSlots.value = emptySet()
+        planMeds.value = emptyList()
+        planDay.value = null
     }
+
+    /**
+     * ux39 issue 1 (2) (vs play-02): "first interaction anywhere clears it" was a
+     * comment with no writer behind it — `clearPlanWindow` was reached only by the
+     * card's own two taps, so navigating Home -> Meds -> Home left a stale mailbox that
+     * per-Activity-instance state could not. Leaving the Home route clears it, which is
+     * the interaction the sentence always described.
+     */
+    fun onHomeLeft() = clearPlanWindow()
 
     init {
         viewModelScope.launch {
@@ -123,6 +168,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 highlightedMedNames = planMeds.value.mapNotNull { id ->
                     runCatching { container.repository.getMed(id)?.name }.getOrNull()
                 }.distinct(),
+                highlightedDayLabel = planDay.value,
             )
         }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())
@@ -234,6 +280,33 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    /**
+     * ux39 issue 3 (2): the SKIPPED rows a Skip-all leaves in the window, as a pure
+     * count. The ringing slot is deliberately NOT among them — play-02's "no more
+     * reminders" is proven by the ringing med's alarm (cancelRinging), and the window's
+     * own rows are what a recompute could re-derive. Keep this a function of (meds,
+     * logs, window, now) and the invariant is testable without Android.
+     */
+    fun skippedRowsInWindow(
+        meds: List<Medication>,
+        logs: List<com.hefner.pillo.domain.DoseLog>,
+        window: List<Pair<Long, Long>>,
+        now: ZonedDateTime,
+    ): Int {
+        var skipped = 0
+        val ringingSlot = window.maxOfOrNull { it.second }
+        for ((id, millis) in window) {
+            val logged = logs.any { it.medId == id && it.scheduledAt == millis }
+            if (logged) continue
+            val med = meds.firstOrNull { it.id == id } ?: continue
+            if (med.schedule.type == com.hefner.pillo.domain.ScheduleType.PRN) continue
+            if (millis == ringingSlot) continue
+            if (med.schedule.previousOccurrence(now) == null) continue
+            skipped++
+        }
+        return skipped
+    }
+
     private fun statusFor(slotMillis: Long, log: com.hefner.pillo.domain.DoseLog?, now: ZonedDateTime): DoseUiStatus {
         if (log != null) {
             return when (log.action) {
@@ -241,7 +314,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 DoseAction.EXPIRED -> DoseUiStatus.SKIPPED
                 DoseAction.TAKEN ->
                     if (log.actionAt > slotMillis + 60 * 60_000L) DoseUiStatus.LATE else DoseUiStatus.TAKEN
-                DoseAction.SNOOZED -> DoseUiStatus.DUE
+                // ux39 issue 2 (5): SNOOZED reads SNOOZED. The slot is still pending —
+                // that is what the pending branch of DoseActionsBlock does — but the
+                // chip states the reason instead of hiding it under DUE.
+                DoseAction.SNOOZED -> DoseUiStatus.SNOOZED
             }
         }
         return if (slotMillis <= now.toInstant().toEpochMilli()) DoseUiStatus.DUE else DoseUiStatus.UPCOMING

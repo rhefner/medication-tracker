@@ -48,31 +48,56 @@ data class NextDose(
     val timeText: String,
     val medId: Long,
     val slotMillis: Long,
+    /**
+     * True when this entry is a reminder the user PLANNED ("log this for later")
+     * rather than a scheduled slot. ux39 issue 3 (2): play-04's rule is that a metric
+     * ships its action, so the widget must not show a scheduled dose as "next" when an
+     * earlier planned reminder exists, and it must say which kind of claim it is.
+     */
+    val planned: Boolean = false,
 )
 
 /**
- * ux38 issue 4 (2): the widget repainted only on log-side writes, so an alarm-side
- * decision left "due 8:00 AM" on the home screen until the next
- * updatePeriodMillis tick. [refreshNextDoseWidgets] (bottom of this file) is the
- * single repaint entry point, and AlarmActivity now calls it for the same reason
- * Repository does: a decision the user made should not wait for the next tick.
+ * The scheduled candidates plus the planned reminders, whichever fires first wins.
+ *
+ * ux39 issue 3 (2) (vs play-01/04): a metric ships its action. "Next dose" is the
+ * home-screen widget's one promise, and ux38's NextDoseCalc knew only a schedule's own
+ * occurrences, so a reminder planned earlier than the next slot was invisible to it by
+ * construction — the poster promised "reminds you then", the widget kept promising the
+ * old time. Plans live in AlarmScheduler's prefs (surviving restart), so this resolves
+ * them and lets the earlier one win.
  */
 object NextDoseCalc {
     suspend fun compute(context: Context): NextDose? {
         val app = PilloApp.get() ?: return null
         val now = ZonedDateTime.now()
         val clock24h = app.container.settings.snapshot.clock24h
-        val (med, time) = app.container.repository.getAllMeds()
-            .filter { it.active && it.schedule.isActive() }
-            .mapNotNull { m -> m.schedule.nextOccurrenceAfter(now)?.let { m to it } }
+        val meds = app.container.repository.getAllMeds().filter { it.active }
+        val scheduled = meds.mapNotNull { m ->
+            m.schedule.nextOccurrenceAfter(now)?.let { m to it }
+        }.minByOrNull { it.second }?.let { (m, t) ->
+            NextDose(
+                medName = m.name,
+                timeText = TimeFmt.format(t.toLocalTime(), clock24h),
+                medId = m.id,
+                slotMillis = t.toInstant().toEpochMilli(),
+            )
+        }
+        // Planned reminders: only a reminder for a med that is still active, and only
+        // one that is still in the future (AlarmScheduler's accessor already filters
+        // the past, so a plan that already rang never pins the widget).
+        val scheduler = com.hefner.pillo.alarm.AlarmScheduler(context)
+        val planned = scheduler.plannedReminders()
+            .mapNotNull { (id, at) ->
+                val m = meds.firstOrNull { it.id == id } ?: return@mapNotNull null
+                m to at
+            }
             .minByOrNull { it.second }
-            ?: return null
-        return NextDose(
-            medName = med.name,
-            timeText = TimeFmt.format(time.toLocalTime(), clock24h),
-            medId = med.id,
-            slotMillis = time.toInstant().toEpochMilli(),
-        )
+            ?.let { (m, at) ->
+                val z = java.time.Instant.ofEpochMilli(at).atZone(now.zone)
+                NextDose(m.name, TimeFmt.format(z.toLocalTime(), clock24h), m.id, at, planned = true)
+            }
+        return listOfNotNull(scheduled, planned).minByOrNull { it.slotMillis }
     }
 }
 
@@ -101,6 +126,10 @@ private val WidgetOnTaken = ColorProvider(Color(0xFFFFFFFF.toInt()), Color(0xFF0
  * Android 12+ therefore follows the wallpaper palette everywhere, OFF keeps brand green.
  * SizeMode.Responsive serves a compact layout (height <= 40dp, e.g. 2x1 - name + time
  * only, no button) and a full layout.
+ *
+ * ux39 issue 3 (2): the next-dose claim now includes planned reminders (see
+ * [NextDoseCalc]), so "later" the user picks on the poster is visible here rather than
+ * hidden behind the schedule's next slot.
  *
  * ux38 issue 4 (1): the palette is in-code day/night pairs by design. ux22's note that
  * `values-night/glance_colors.xml` and `values-night-v31/` carried the tokens was a
@@ -181,8 +210,13 @@ class NextDoseWidget : GlanceAppWidget() {
                                             fontWeight = FontWeight.Bold,
                                         ),
                                     )
+                                    // ux39 issue 3 (2) (vs play-04): the widget's line
+                                    // is a claim, so it says what kind. "due 8:00" is a
+                                    // schedule; "reminds 3:47" is the user's own plan,
+                                    // and play-04's metric-action rule means an
+                                    // EARLIER plan wins the widget instead of hiding.
                                     Text(
-                                        text = "due ${next.timeText}",
+                                        text = if (next.planned) "reminds ${next.timeText}" else "due ${next.timeText}",
                                         style = TextStyle(color = WidgetOnSurfaceVariant),
                                     )
                                 }

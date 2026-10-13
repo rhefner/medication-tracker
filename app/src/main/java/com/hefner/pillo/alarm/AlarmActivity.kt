@@ -86,11 +86,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.lifecycleScope
 import com.hefner.pillo.PilloApp
+import com.hefner.pillo.data.SettingsStore
 import com.hefner.pillo.domain.DoseAction
 import com.hefner.pillo.domain.Medication
 import com.hefner.pillo.ui.util.MedIcons
 import com.hefner.pillo.ui.theme.PilloTheme
 import com.hefner.pillo.ui.theme.pilloBrand
+import com.hefner.pillo.ui.theme.panel
 import com.hefner.pillo.ui.util.TimeFmt
 import kotlinx.coroutines.launch
 
@@ -214,13 +216,17 @@ class AlarmActivity : ComponentActivity() {
                     // unresolved in the window, so one tap ends the whole alarm rather
                     // than leaving the next med ringing underneath.
                     onSkipAll = { skipAllUnresolved() },
-                    onReschedule = { minutes -> complete(DoseAction.SNOOZED, snoozeMinutes = minutes) },
-                    // ux38 issue 2 (e) (vs play-02): the chip strip and the sheet used
-                    // to be two answers to one question. They now write through this
-                    // single callback, which only plans a reminder — the dose stays
-                    // unresolved (a chip is a reminder, not a decision) and the state
-                    // below is what keeps one chip lit.
+                    // ux39 issue 0 (vs play-02): ux38 left `onReschedule` wired to the
+                    // SNOOZED write while every visible control routed to the
+                    // reminder-only verb, so the poster carried a dead third answer its
+                    // own caption had to disclaim. It is gone: one reminder verb, and
+                    // the log that was its only writer moves to a labelled control
+                    // below.
                     onPlanReminder = { atMillis -> planReminder(atMillis) },
+                    // ux39 issue 0 (2) (vs play-02): the SNOOZED row now has a control
+                    // that states what it writes. play-02's poster is one card with
+                    // honest controls, and a snooze that logs is honest about logging.
+                    onSnoozeNow = { minutes -> snoozeAndLog(minutes) },
                     rescheduleSlotMillis = plannedReminderMillis,
                     onViewMedications = { openDayPlan() },
                 )
@@ -372,10 +378,13 @@ class AlarmActivity : ComponentActivity() {
      * "Pick a time later - logs nothing, reminds then" is exactly what happens.
      */
     private fun planReminder(atMillis: Long) {
+        // ux38 issue 2 (e): the poster's own selection state (which chip is lit) is set
+        // first so a dismissed poster can never re-light a chip it no longer shows.
         plannedReminderMillis = atMillis
-        // ux38 issue 4 (2): same reason as Skip-all — the widget shows the next dose,
-        // and this changes what the next dose is.
-        com.hefner.pillo.ui.widget.refreshNextDoseWidgets(applicationContext)
+        // ux39 issue 3 (2) (vs play-01/04): the widget IS this verb's metric — "next
+        // dose" — and ux38 repainted it BEFORE the write, so the redraw carried the
+        // pre-plan schedule and the claim was one beat stale. logDose's own hook (see
+        // complete()) repaints AFTER the decision commits; the plan does the same.
         val m = med
         val container = PilloApp.get()?.container
         if (m != null && container != null) {
@@ -384,12 +393,18 @@ class AlarmActivity : ComponentActivity() {
             runCatching {
                 container.scheduler.planReminder(medId, m.schedule, slotMillis, atMillis)
             }
-            // ux38 issue 2 (e): clearing the plan must not resurrect the reminder the
-            // user just dismissed. planReminder(0) is cancel-only: the poster's job is
-            // finished, the schedule's own MAIN chain stands, and nothing new is armed.
+            // ux39 issue 3 (1) (vs play-02): clearing the plan is not "disarm the med".
+            // `cancel` tears the whole chain down and rebuilds nothing, so a re-tapped
+            // chip stopped the poster AND killed tomorrow's reminder. complete()
+            // resolves a cleared decision with scheduleNext — so does this.
             if (atMillis <= 0L) {
-                runCatching { container.scheduler.cancel(medId, m.schedule) }
+                runCatching {
+                    container.scheduler.scheduleNext(medId, m.schedule, java.time.ZonedDateTime.now())
+                }
             }
+            // ux39 issue 3 (2): the repaint now rides AFTER the scheduler write, so the
+            // number it shows is the plan the user just made, not the plan they left.
+            com.hefner.pillo.ui.widget.refreshNextDoseWidgets(applicationContext)
         }
         // The ringing stops because the poster's job is done; the slot's own expiry
         // timer is cancelled so the planned reminder is what rings.
@@ -424,14 +439,35 @@ class AlarmActivity : ComponentActivity() {
                     android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP,
             )
-            putExtra(EXTRA_PLAN_DAY, java.time.LocalDate.now().toString())
+            // ux39 issue 1 (3) (vs play-02): the day this window belongs to. It is
+            // only ever non-today if the alarm itself is standing in for a future
+            // slot's window, in which case Home must not present yesterday's rows as
+            // today's — so the marker is honest and conditional, never a decoration.
+            if (java.time.Instant.ofEpochMilli(slotMillis).atZone(java.time.ZoneId.systemDefault())
+                    .toLocalDate() != java.time.LocalDate.now()
+            ) {
+                putExtra(
+                    EXTRA_PLAN_DAY,
+                    java.time.Instant.ofEpochMilli(slotMillis).atZone(java.time.ZoneId.systemDefault())
+                        .toLocalDate().toString(),
+                )
+            }
             putExtra(EXTRA_PLAN_SLOTS, unresolvedWindow.map { it.second }.distinct().toLongArray())
             // ux38 issue 2 (c): the meds behind those slots, so the callout names
             // them instead of reciting the poster's number back at the user.
             putExtra(EXTRA_PLAN_MEDS, unresolvedWindow.map { it.first }.distinct().toLongArray())
         }
     companion object {
-        /** ux38 issue 2 (c): the window the poster sent the user to. */
+        /**
+         * ux38 issue 2 (c): the window the poster sent the user to.
+         *
+         * ux39 issue 1 (3): ux38 wrote the day on EVERY launch and nobody read it, so
+         * the intent advertised an argument that did nothing. The poster's window is
+         * always today (the ringing slot plus its own 30-minute window), so the extra
+         * now rides only when the slot is genuinely not today; `PilloMainActivity`
+         * reads it and says so on the callout, which is what makes it a fact rather
+         * than an unused literal.
+         */
         const val EXTRA_PLAN_DAY = "plan_day"
         const val EXTRA_PLAN_SLOTS = "plan_slots"
         const val EXTRA_PLAN_MEDS = "plan_meds"
@@ -502,6 +538,17 @@ class AlarmActivity : ComponentActivity() {
         } else {
             finish()
         }
+    }
+
+    /**
+     * ux39 issue 0 (2) (vs play-02): the SNOOZED log's only writer, restored behind a
+     * control that says so. play-02's poster owns one moment and two honest controls;
+     * ux38's poster owned the SNOOZED row as a dead callback no control could reach,
+     * which made History's 'Snoozed' status reachable only from the in-call
+     * auto-snooze. Here the row exists for a deliberate tap and the caption says it.
+     */
+    private fun snoozeAndLog(minutes: Int) {
+        complete(DoseAction.SNOOZED, snoozeMinutes = minutes)
     }
 
     private fun doSnooze(minutes: Int) {
@@ -577,8 +624,10 @@ private fun AlarmScreen(
     minutesToExpiry: Long,
     onTaken: () -> Unit,
     onSkipAll: () -> Unit,
-    onReschedule: (Int) -> Unit,
     onPlanReminder: (Long) -> Unit,
+    // ux39 issue 0 (2): the SNOOZED write's only route. `snoozeDefault` above is the
+    // one copy of Settings' persisted choice the poster reads; no second parameter.
+    onSnoozeNow: (Int) -> Unit,
     rescheduleSlotMillis: Long,
     onViewMedications: () -> Unit,
 ) {
@@ -743,10 +792,11 @@ private fun AlarmScreen(
                     .imePadding()
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
-                // ux36 issue 6 (vs play-03): the dock radius is now a LADDER rung, not
-                // a literal — shapes.large (24dp), so an edit to PilloShapes moves
-                // the poster's inner panels with the cards under them.
-                shape = MaterialTheme.shapes.large,
+                // ux36 issue 6 (vs play-03): the dock radius is a LADDER rung, not a
+                // literal. ux38 named it `large`, which is the word the CARD rung also
+                // answers to — ux39 issue 4: it asks for `shapes.panel` (24dp), so an
+                // edit moves the poster's dock with the panels and not the cards.
+                shape = MaterialTheme.shapes.panel,
                 color = dockBase,
                 contentColor = dockInk,
             ) {
@@ -834,11 +884,12 @@ private fun AlarmScreen(
                         fontSize = 11.sp,
                     )
                     Spacer(Modifier.height(12.dp))
-                    // ux38 issue 2 (e) (vs play-02): ux37 had two controls for the same
-                    // verb — an outlined 'Reschedule' button opening a sheet, plus a
-                    // chip strip calling itself 'Snooze' that wrote a different thing.
-                    // play-02's poster owns one. Both now route through the SAME
-                    // callback, so the sheet and the chips are one choice, not two.
+                    // ux39 issue 0 (2/4) (vs play-02): play-02 states each consequence.
+                    // Two verbs, two captions, no shared claim: the chips PLAN a reminder
+                    // and write nothing, the snooze row RESOLVES the slot as snoozed.
+                    // ux38 shipped the caption that said "logs nothing" beside an
+                    // unreachable verb that logged something; now the two facts sit in
+                    // their own labelled rows, so each is falsifiable on its own line.
                     Text("Log this for later", color = dockInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
                     Row(
@@ -849,7 +900,15 @@ private fun AlarmScreen(
                             .horizontalScroll(rememberScrollState())
                             .padding(horizontal = 4.dp),
                     ) {
-                        SnoozeOptions.forEach { minutes ->
+                        // ux39 issue 0 (4): the chip ladder IS Settings' vocabulary —
+                        // read it, plus the user's own persisted default. ux38 kept a
+                        // private list (5/10/15/30/60) beside the Settings row that
+                        // owns the same choice, so the poster had two dialects for one
+                        // setting and the default the poster named was a guess.
+                        (listOf(snoozeDefault) + SettingsStore.SNOOZE_OPTIONS)
+                            .distinct()
+                            .sorted()
+                            .forEach { minutes ->
                             val at = System.currentTimeMillis() + minutes * 60_000L
                             val selected = rescheduleSlotMillis > 0L &&
                                 kotlin.math.abs(rescheduleSlotMillis - at) <= 30_000L
@@ -880,11 +939,29 @@ private fun AlarmScreen(
                     // plainly. 'logs nothing, reminds then' is that phrasing — the chip
                     // is a reminder, not a decision, and it says so.
                     Text(
-                        "Pick a time later - logs nothing, reminds then. " +
+                        "Pick a time later - logs nothing, reminds you then. " +
                             "Default ${snoozeDefault} min - change in Settings",
                         color = dockInk.copy(alpha = 0.6f),
                         fontSize = 12.sp,
                     )
+                    // ux39 issue 0 (2) (vs play-02): the one control that writes the
+                    // SNOOZED row, labelled with what it does. Before this, a user who
+                    // chose 'later' never produced that row at all, so History's
+                    // 'Snoozed' status was reachable only from the in-call auto-snooze.
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = { onSnoozeNow(snoozeDefault) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = dockInk),
+                    ) {
+                        Text(
+                            "Snooze $snoozeDefault min - logs this dose as snoozed",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
             }
         }
@@ -941,4 +1018,8 @@ private fun minutesUntil(hour: Int, minute: Int): Int {
     return java.time.Duration.between(now, target).toMinutes().toInt().coerceAtLeast(1)
 }
 
-private val SnoozeOptions = listOf(5, 10, 15, 30, 60)
+// ux39 issue 0 (4): this private ladder is deleted. The chip strip used to own a
+// copy of Settings' snooze vocabulary (5/10/15/30/60) while Settings owned the
+// choice, so one setting had two dialects and the poster's caption could name a
+// default the user never picked. The poster now reads SettingsStore.SNOOZE_OPTIONS
+// plus the persisted default itself.

@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.hefner.pillo.ui.theme.pilloBrand
 
 /**
  * Shared non-interactive status badge: no ripple, no click handling,
@@ -34,3 +35,49 @@ fun StatusBadge(label: String, color: Color, modifier: Modifier = Modifier) {
         )
     }
 }
+
+/**
+ * ux39 issue 2 (1) (vs play-07): play-07's row is icon + name + ONE short meta +
+ * chevron, and the status is a CHIP there. This app said the same facts as prose in
+ * the meta line — ` · Back-dated` appended to Home's dose row and History's log meta —
+ * so one fact had three dialects (Calendar had already chosen the chip) and the prose
+ * version was the one that fought the row's width. `StatusVariant` names the set so
+ * the chip vocabulary is one owner instead of a label someone guesses.
+ */
+enum class StatusVariant(val label: String) {
+    Taken("Taken"),
+    Late("Late"),
+    BackDated("Back-dated"),
+    Snoozed("Snoozed"),
+    Skipped("Skipped"),
+    Missed("Missed"),
+    Due("Due"),
+    Upcoming("Upcoming"),
+    Expired("Expired"),
+    ;
+
+    /**
+     * The app's own hue semantics, resolved once: green = taken, blue = you-are-here /
+     * adherence, error = overdue or out-of-band, outline = resolved-quietly, tertiary =
+     * the reminder kind. Dark keeps the taken hue on `secondary` per ux37.
+     */
+    @Composable
+    fun color(): Color {
+        val brand = pilloBrand()
+        val scheme = MaterialTheme.colorScheme
+        val takenInk = if (brand.isDark) scheme.secondary else scheme.primary
+        return when (this) {
+            Taken -> takenInk
+            Due -> brand.blueOnSurface
+            Upcoming -> scheme.onSurfaceVariant
+            Late, Missed, BackDated, Expired -> scheme.error
+            Skipped -> scheme.outline
+            Snoozed -> scheme.tertiary
+        }
+    }
+}
+
+/** The same badge, named by its rung rather than by a call-site label. */
+@Composable
+fun StatusBadge(variant: StatusVariant, modifier: Modifier = Modifier): Unit =
+    StatusBadge(variant.label, variant.color(), modifier)

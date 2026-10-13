@@ -19,19 +19,31 @@ object PlanLaunch {
     private var pending: List<Long> = emptyList()
     private var pendingMeds: List<Long> = emptyList()
 
+    /**
+     * ux39 issue 1 (3): the day the poster's window belongs to, only when it is not
+     * today. ux38 shipped `EXTRA_PLAN_DAY` written on every launch and read by nobody,
+     * which is an argument the intent advertises and the app ignores — so either the
+     * extra becomes a fact the landing surface states, or it goes away. It stays only
+     * in the one case where a day label is information rather than noise.
+     */
+    @Volatile
+    private var pendingDay: String? = null
+
     /** Called from the Activity with the slots (and meds) the poster enumerated. */
     @Synchronized
-    fun offer(slots: List<Long>, meds: List<Long> = emptyList()) {
+    fun offer(slots: List<Long>, meds: List<Long> = emptyList(), day: String? = null) {
         pending = slots.toList()
         pendingMeds = meds.toList()
+        pendingDay = day
     }
 
     /** Read-once: the act of reading is the act of clearing, so a rebuild can't re-show it. */
     @Synchronized
-    fun take(): Pair<List<Long>, List<Long>> {
-        val out = pending to pendingMeds
+    fun take(): Triple<List<Long>, List<Long>, String?> {
+        val out = Triple(pending, pendingMeds, pendingDay)
         pending = emptyList()
         pendingMeds = emptyList()
+        pendingDay = null
         return out
     }
 }

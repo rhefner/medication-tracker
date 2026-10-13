@@ -23,8 +23,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import com.hefner.pillo.ui.theme.panel
 import com.hefner.pillo.ui.theme.pilloHairline
+import com.hefner.pillo.ui.theme.pilloRowInset
 import com.hefner.pillo.ui.util.pilloRowMinHeight
 
 /**
@@ -43,10 +46,10 @@ import com.hefner.pillo.ui.util.pilloRowMinHeight
  * can own its own fill inside the panel without the card's own elevation/tint
  * layers fighting it.
  *
- * ux38 issue 5 (vs play-07): the panel now sits on its OWN ladder rung —
- * `shapes.panel` (24dp) — while the app's 17 bare `Card(` sites keep `shapes.medium`
- * (20dp). ux36 documented `chip ≤12 < card 20 < panel 24 < poster 28` but left the
- * panel rung empty, so one radius did the work of two.
+ * ux38 issue 5 (vs play-07): the panel sits on its OWN ladder rung — `shapes.panel`
+ * (24dp) — while the app's 17 bare `Card(` sites keep the card rung (20dp). ux39 issue
+ * 4 gives both rungs named owners (`PilloRadius.panel` / `.card`) so neither is the
+ * word `medium`/`large` that happens to resolve there today.
  *
  * ux38 issue 5 (vs play-03/07/08): the hairline is `pilloHairline()`, not
  * `outlineVariant`. play-03/07/08 measure their dividers in the near-white #EEF0F3
@@ -94,7 +97,7 @@ fun RowGroupPanel(
             rows.forEachIndexed { index, row ->
                 if (index > 0) {
                     HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 14.dp),
+                        modifier = Modifier.padding(horizontal = pilloRowInset()),
                         color = pilloHairline(),
                     )
                 }
@@ -114,11 +117,19 @@ fun RowGroupPanel(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(modifier = Modifier.weight(1f, fill = false)) { row.content() }
+                            // ux39 issue 2 (2) (vs play-07): the destination column is
+                            // RESERVED, not grabbed. This file already owns the rule —
+                            // the no-chevron path gets a Spacer before the same 14dp
+                            // inset — but the chevron path skipped it, so content and
+                            // the 20dp glyph competed for the same pixels and the row's
+                            // text could slide under its own affordance. One rule, both
+                            // paths: the chevron gets its 10dp before it.
+                            Spacer(Modifier.width(10.dp))
                             Icon(
                                 Icons.Default.ChevronRight,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(end = 14.dp).size(20.dp),
+                                modifier = Modifier.padding(end = pilloRowInset()).size(20.dp),
                             )
                         }
                     }
@@ -171,7 +182,7 @@ fun AddRow(
             // ux38 issue 5 (4): grows with font scale, same rule as the row targets.
             .heightIn(min = pilloRowMinHeight())
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = pilloRowInset(), vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

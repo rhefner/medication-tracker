@@ -65,6 +65,7 @@ import java.time.ZonedDateTime
 import com.hefner.pillo.ui.home.rememberMotionReduced
 import com.hefner.pillo.ui.components.MedIconChip
 import com.hefner.pillo.ui.components.SectionHeader
+import com.hefner.pillo.ui.theme.pilloGroupGap
 import com.hefner.pillo.ui.util.StatusBadge
 
 /**
@@ -158,7 +159,10 @@ fun MedsScreen(
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .padding(padding)
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            // ux39 issue 4 (2) (vs play-07): Meds was 10dp where Home/History/Calendar
+            // had already chosen 8. One lattice, one accessor, so the gap between a
+            // header and its panel is the same number everywhere.
+            verticalArrangement = Arrangement.spacedBy(pilloGroupGap()),
         ) {
             // ux36 issue 2 (vs play-04/07): Pillo's tracker list is ONE rounded
             // panel carrying hairline-divided rows, and the Add action sits INSIDE

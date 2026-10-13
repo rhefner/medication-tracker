@@ -75,10 +75,12 @@ import com.hefner.pillo.ui.components.RowGroupPanel
 import com.hefner.pillo.ui.components.SkeletonPanel
 import com.hefner.pillo.ui.components.panelRow
 import com.hefner.pillo.ui.theme.pilloBrand
+import com.hefner.pillo.ui.theme.pilloGroupGap
 import com.hefner.pillo.ui.components.SectionEyebrow
 import com.hefner.pillo.ui.components.SectionHeader
 import com.hefner.pillo.ui.components.StatCard
 import com.hefner.pillo.ui.util.StatusBadge
+import com.hefner.pillo.ui.util.StatusVariant
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
@@ -185,7 +187,7 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .padding(padding)
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(pilloGroupGap()),
         ) {
             item {
                 // ux26 A1: shared StatCard (identical to Home's summary card).
@@ -441,16 +443,27 @@ private fun HistoryRowContent(
             )
             // ux37 issue 6: an out-of-band entry that renders exactly like a native
             // row is a dishonest list, so "Back-dated" is stated on the row itself.
-            Text(
-                buildString {
-                    append(row.dayLabel).append(" · ").append(row.timeLabel)
-                    if (row.log.prn) append(" · PRN")
-                    if (row.log.manual) append(" · Back-dated")
-                },
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // ux39 issue 2 (1) (vs play-07): stated as a CHIP. CalendarScreen already
+            // renders the same fact that way; leaving History to append it as prose
+            // meant one fact had two dialects, and the prose one was the line with a
+            // floor and no ceiling. The date/time line stays one short string.
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    buildString {
+                        append(row.dayLabel).append(" · ").append(row.timeLabel)
+                        if (row.log.prn) append(" · PRN")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (row.log.manual) {
+                    StatusBadge(StatusVariant.BackDated)
+                }
+            }
         }
         Row(
             modifier = Modifier.widthIn(min = 132.dp),

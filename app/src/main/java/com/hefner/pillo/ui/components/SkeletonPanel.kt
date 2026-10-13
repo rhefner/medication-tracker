@@ -24,7 +24,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.hefner.pillo.ui.home.rememberMotionReduced
 import com.hefner.pillo.ui.theme.panel
+import com.hefner.pillo.ui.theme.pilloGroupGap
 import com.hefner.pillo.ui.theme.pilloHairline
+import com.hefner.pillo.ui.theme.pilloRowInset
 
 /**
  * ux38 issue 1 (vs play-04/07): what a list draws while its FIRST emission is still
@@ -52,6 +54,9 @@ fun SkeletonPanel(rows: Int = 3, modifier: Modifier = Modifier) {
     val tone = base.copy(alpha = if (reduced) 0.45f else 0.30f + 0.30f * phase)
     Surface(
         modifier = modifier.fillMaxWidth(),
+        // ux39 issue 4 (2): the skeleton is the panel's own placeholder, so it takes
+        // the panel rung and the panel's own rhythm — no 14dp of its own, which is why
+        // the lattice had three dialects and this file was one of them.
         shape = MaterialTheme.shapes.panel,
         color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -59,8 +64,8 @@ fun SkeletonPanel(rows: Int = 3, modifier: Modifier = Modifier) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(pilloRowInset()),
+            verticalArrangement = Arrangement.spacedBy(pilloGroupGap()),
         ) {
             repeat(rows) {
                 Row(

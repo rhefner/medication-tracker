@@ -53,6 +53,7 @@ import com.hefner.pillo.ui.components.PanelRow
 import com.hefner.pillo.ui.components.RowGroupPanel
 import com.hefner.pillo.ui.components.panelRow
 import com.hefner.pillo.ui.components.SectionHeader
+import com.hefner.pillo.ui.theme.pilloGroupGap
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -157,7 +158,10 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                 .padding(padding)
                 .padding(horizontal = 16.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            // ux39 issue 4 (2) (vs play-07): Settings was the lattice's third dialect
+            // (12dp). It takes the group gap now, so a header->panel gap is one fact
+            // across all five screens instead of a per-file habit.
+            verticalArrangement = Arrangement.spacedBy(pilloGroupGap()),
         ) {
             // ux37 issue 0 (vs play-04/07): Settings' named groups render in the
             // panel grammar too — the same 20dp surface and (where the group is a

@@ -68,6 +68,7 @@ import com.hefner.pillo.ui.components.SkeletonPanel
 import com.hefner.pillo.ui.components.panelRow
 import com.hefner.pillo.ui.components.RowGroupPanel
 import com.hefner.pillo.ui.theme.pilloBrand
+import com.hefner.pillo.ui.theme.pilloGroupGap
 import com.hefner.pillo.ui.components.SectionHeader
 import com.hefner.pillo.ui.components.HeroEmptyState
 import com.hefner.pillo.ui.theme.pilloBrand
@@ -153,7 +154,7 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
             // reference separates panels by 8dp and lets the panel's own dividers do
             // the separating inside it; here every gap was 10dp, so header->panel,
             // panel->panel and panel->header read identically.
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(pilloGroupGap()),
         ) {
             // ux33 F3 (vs play-04): one rounded Card wraps the month header,
             // weekday rail, day grid and the heat legend. Heat now renders as a
@@ -309,6 +310,28 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                                                         },
                                                     )
                                                 }
+                                            }
+                                            // ux39 issue 2 (4) (vs play-07): the day grid
+                                            // and the day panel must state the same
+                                            // fact. `dayBackfilled` was computed here,
+                                            // then never drawn, so the cell claimed a
+                                            // covered day and the panel below said it
+                                            // was covered by back-filled rows. One dot
+                                            // in the cell's own corner says what the
+                                            // panel already says — the same error hue
+                                            // the LATE/'Back-dated' badge wears, so no
+                                            // new vocabulary is invented.
+                                            if (dayBackfilled) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(6.dp)
+                                                        .size(8.dp)
+                                                        .background(
+                                                            MaterialTheme.colorScheme.error,
+                                                            CircleShape,
+                                                        ),
+                                                )
                                             }
                                         }
                                     }

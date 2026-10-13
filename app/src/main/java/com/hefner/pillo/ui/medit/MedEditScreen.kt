@@ -80,6 +80,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.domain.ScheduleType
 import com.hefner.pillo.ui.theme.pilloBrand
+import com.hefner.pillo.ui.theme.preset
 import com.hefner.pillo.ui.util.MedIcons
 import com.hefner.pillo.ui.util.TimeFmt
 import java.time.DayOfWeek
@@ -733,12 +734,15 @@ private fun ScheduleRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
-            .clip(RoundedCornerShape(16.dp))
+            // ux39 issue 4 (2) (vs play-03): the preset ladder's 16dp rung is read
+            // from the ladder, not spelled twice. ux36 called it out as the one
+            // explicit value that survives; ux39 keeps it explicit-in-one-place only.
+            .clip(MaterialTheme.shapes.preset)
             .background(if (selected) brand.blue.copy(alpha = 0.12f) else surface)
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
                 color = if (selected) brand.blue else MaterialTheme.colorScheme.outlineVariant,
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.preset,
             )
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
