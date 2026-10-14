@@ -66,7 +66,7 @@ tap_action() {
 row_states() {
   dump
   local out="" s
-  for s in Taken Skipped Missed "Take now" Snoozed; do
+  for s in Taken Skipped Missed Take Snoozed; do
     local n; n=$(grep -oc "text=\"$s\"" "$SC_DIR/ui-latest.xml" 2>/dev/null || true)
     [ "${n:-0}" -gt 0 ] && out="$out $s($n)"
   done

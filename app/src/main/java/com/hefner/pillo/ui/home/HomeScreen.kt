@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1209,11 +1210,15 @@ private fun DoseActionsBlock(
     onSkip: () -> Unit,
     onUndo: () -> Unit,
 ) {
-    // ux32 G2: MISSED keeps its own look — badge + 'Take now' in the pending
-    // style; the slot widens to 150dp only there so the pair never squeezes.
+    // ux32 G2: MISSED keeps its own look — badge + 'Take' in the pending
+    // style. ux57: the 132/150dp floors were sized for the old wide buttons;
+    // with padding-hugged labels the pair is ~60dp, so a 150dp floor starved
+    // the name/time column (~160px rendered -> mid-word wrap + ellipsized
+    // time, runs/ux57/08). Floor = 72dp: still covers the Taken-chip morph
+    // width so the crossfade stays in-place, without eating the row.
     Box(
         modifier = Modifier.widthIn(
-            min = if (status == DoseUiStatus.MISSED) 150.dp else 132.dp,
+            min = 72.dp,
         ),
         contentAlignment = Alignment.CenterEnd,
     ) {
@@ -1242,6 +1247,10 @@ private fun DoseActionsBlock(
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(
                         onClick = onTake,
+                        // ux57: Material's 58dp button min-width starved the name/time
+                        // column (name wrapped mid-word, time ellipsized) — tight
+                        // padding lets the pair hug its labels.
+                        contentPadding = PaddingValues(horizontal = 10.dp),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             // ux40 issue 1 (1) (vs play-06/07): the same result the
@@ -1255,9 +1264,16 @@ private fun DoseActionsBlock(
                                     "Take now - this dose logs as taken"
                                 else "Take - this dose logs as taken"
                             },
-                    ) { Text(if (status == DoseUiStatus.MISSED) "Take now" else "Take") }
+                    // ux57 (vision, runs/ux57/00-home-light): the missed-state
+                    // 'Take now' starved the name/time column to ~235px — name
+                    // wrapped mid-word ('AlarmPr/obe'), time clipped ('3:15 P...').
+                    // The Missed badge above already carries the state; the shorter
+                    // label returns ~60px to the content. Scenario 03 already
+                    // falls back to / reports 'Take'.
+                    ) { Text("Take") }
                     TextButton(
                         onClick = onSkip,
+                        contentPadding = PaddingValues(horizontal = 10.dp),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .semantics {
