@@ -67,6 +67,7 @@ import com.hefner.pillo.ui.components.MedIconChip
 import com.hefner.pillo.ui.components.SectionHeader
 import com.hefner.pillo.ui.theme.pilloGroupGap
 import com.hefner.pillo.ui.util.StatusBadge
+import com.hefner.pillo.ui.util.intervalDaysPhrase
 
 /**
  * ux36 issue 2 (vs play-04/07): the day's meds are ONE rounded panel per schedule
@@ -383,7 +384,7 @@ private fun scheduleSummaryOf(s: com.hefner.pillo.domain.Schedule, clock24h: Boo
                 .joinToString(", ") { it.name.take(3).replaceFirstChar { c -> c.uppercase() } }
             (if (days.isBlank()) "Weekly" else "$days at ") + s.times.joinToString(", ") { it.format(fmt) }
         }
-        ScheduleType.INTERVAL -> "Every ${s.intervalDays} day(s) at " + s.times.joinToString(", ") { it.format(fmt) }
+        ScheduleType.INTERVAL -> "${intervalDaysPhrase(s.intervalDays)} at " + s.times.joinToString(", ") { it.format(fmt) }
     }
 }
 

@@ -1,5 +1,6 @@
 package com.hefner.pillo.ui.meds
 
+import com.hefner.pillo.ui.util.intervalDaysPhrase
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -62,7 +63,7 @@ class MedsViewModel(app: Application) : AndroidViewModel(app) {
                     .joinToString(", ") { it.name.take(3).lowercase().replaceFirstChar { c -> c.uppercase() } }
                 if (days.isBlank()) "Weekly" else "$days at " + s.times.joinToString(", ") { it.format(fmt) }
             }
-            ScheduleType.INTERVAL -> "Every ${s.intervalDays} day(s) at " +
+            ScheduleType.INTERVAL -> "${intervalDaysPhrase(s.intervalDays)} at " +
                 s.times.joinToString(", ") { it.format(fmt) }
         }
     }

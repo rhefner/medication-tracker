@@ -22,3 +22,11 @@ object TimeFmt {
     fun format(date: LocalDate, pattern: String = "EEE, MMM d"): String =
         date.format(DateTimeFormatter.ofPattern(pattern))
 }
+
+/**
+ * ux44 (terminology, sev3): one phrase for interval schedules — "Every day" / "Every 3
+ * days" — instead of the developer idiom "Every N day(s)" that four screens repeated.
+ * The noun agrees with the count; callers append the time list.
+ */
+fun intervalDaysPhrase(intervalDays: Int): String =
+    if (intervalDays <= 1) "Every day" else "Every $intervalDays days"

@@ -30,13 +30,16 @@ object Adherence {
         return streak
     }
 
-    /** Taken/scheduled over the window, rounded to nearest percent. No doses ⇒ 100. */
+    /** Taken/scheduled over the window, rounded to nearest percent. No doses ⇒ -1 (UI shows an honest dash, not a fake 100%). */
     fun percent(days: List<DayAdherence>): Int {
         val scheduled = days.sumOf { it.scheduled }
         val taken = days.sumOf { it.taken }
-        if (scheduled == 0) return 100
+        if (scheduled == 0) return NO_DOSES
         return Math.round((taken * 100.0) / scheduled).toInt().coerceAtMost(100)
     }
+
+    /** ux44 (delight/usability): sentinel for "nothing was ever scheduled" — a real 100% is impossible at 0 doses. */
+    const val NO_DOSES = -1
 
     /**
      * Builds the rolling window (newest first) from raw data: scheduled count comes from

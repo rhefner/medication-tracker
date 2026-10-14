@@ -118,6 +118,7 @@ import com.hefner.pillo.ui.theme.pilloGroupGap
 import com.hefner.pillo.ui.util.StatusBadge
 import com.hefner.pillo.ui.util.StatusVariant
 import com.hefner.pillo.ui.util.TimeFmt
+import com.hefner.pillo.ui.util.intervalDaysPhrase
 import com.hefner.pillo.ui.util.pilloRowLabel
 import com.hefner.pillo.ui.util.pilloRowMeta
 import com.hefner.pillo.ui.util.pilloRowValue
@@ -879,7 +880,7 @@ private fun scheduleSummary(s: com.hefner.pillo.domain.Schedule, clock24h: Boole
                 .joinToString(", ") { it.name.take(3).replaceFirstChar { c -> c.uppercase() } }
             (if (days.isBlank()) "Weekly" else "$days at ") + s.times.joinToString(", ") { it.format(fmt) }
         }
-        ScheduleType.INTERVAL -> "Every ${s.intervalDays} day(s) at " + s.times.joinToString(", ") { it.format(fmt) }
+        ScheduleType.INTERVAL -> "${intervalDaysPhrase(s.intervalDays)} at " + s.times.joinToString(", ") { it.format(fmt) }
     }
 }
 
