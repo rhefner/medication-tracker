@@ -74,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -663,6 +664,8 @@ fun HomeScreen(
                             PanelRow(
                                 modifier = Modifier.animateItem(),
                                 onClick = { sheetMed = dose.med },
+                                // ux47: the state tint paints the FULL row strip
+                                background = doseRowTint(dose, dose.slotMillis in stepped),
                             ) {
                                 DoseRow(
                                     motionReduced = motionReduced,
@@ -923,17 +926,9 @@ private fun DoseRow(
     // day's-wash stays blue on a dark-OS device. Green stays the taken semantic.
     // ux33 F8: trailing stock chip when tracked and low, error-tinted.
     val brand = pilloBrand()
-    val rowTint = when {
-        // ux39 issue 1: a stepped-away slot reads DUE-washed regardless of its bucket,
-        // because that is the wash this app already uses to mean "this one is live".
-        // ux40 issue 3 (3) (vs play-03): the DUE wash is THE app's selection wash at
-        // one number, not this screen's 0.10 — same wash the nav pill, the preset row and
-        // the calendar's selected day now wear, so "live/you-are-here" is one treatment.
-        steppedAway -> brandSelectionWash()
-        dose.status == DoseUiStatus.DUE -> brandSelectionWash()
-        dose.status == DoseUiStatus.MISSED -> MaterialTheme.colorScheme.error.copy(alpha = 0.10f)
-        else -> MaterialTheme.colorScheme.surface
-    }
+    // ux47: the tint is painted by the PanelRow (full strip — chevron reserve
+    // included) via doseRowTint, so the wash cannot read as clipped where the
+    // content Box hands off to the affordance column.
     val stockLeft = if (dose.med.stockTrackingEnabled && dose.med.stockCount >= 0) dose.med.stockCount else null
     // ux37 issue 0: the row is CONTENT — the panel around it owns the 20dp radius,
     // and the status wash (ux33 F5) now lives on the row's own background so the
@@ -941,8 +936,7 @@ private fun DoseRow(
     // blue, not colorScheme.primary (green in dark), so "due" is blue on both.
     Box(
         modifier = modifier
-            .fillMaxWidth()
-            .background(rowTint),
+            .fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1067,6 +1061,21 @@ private fun DoseRow(
             }
         }
     }
+}
+
+/**
+ * ux47: the dose row's state tint, decided ONCE and painted by the owning PanelRow
+ * across the FULL row strip (chevron reserve included) — the same rules the old
+ * in-row background carried (ux33 F5 wash, ux39/40 selection-wash ownership).
+ */
+@Composable
+private fun doseRowTint(dose: DoseItem, steppedAway: Boolean): Color = when {
+    // ux39/40: a stepped-away or DUE slot wears THE selection wash — "live" is one
+    // treatment across nav pill, preset row and calendar selection.
+    steppedAway -> brandSelectionWash()
+    dose.status == DoseUiStatus.DUE -> brandSelectionWash()
+    dose.status == DoseUiStatus.MISSED -> MaterialTheme.colorScheme.error.copy(alpha = 0.10f)
+    else -> MaterialTheme.colorScheme.surface
 }
 
 /**
@@ -1201,10 +1210,12 @@ private fun DoseActionsBlock(
                 if (status == DoseUiStatus.MISSED) {
                     // Non-interactive glance cue: a MISSED slot must read as
                     // overdue at a scan, not pixel-identical to a fresh DUE one.
-                    Text(
+                    // ux47 (vision, runs/ux46/00-home.png): a pill, not floating
+                    // prose — play-04/06 encode status in bounded chips, and the
+                    // bare text read as a heading over the Skip action.
+                    StatusBadge(
                         "Missed",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
+                        MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(bottom = 2.dp),
                     )
                 }

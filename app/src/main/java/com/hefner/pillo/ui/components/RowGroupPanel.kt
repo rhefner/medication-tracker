@@ -1,6 +1,7 @@
 package com.hefner.pillo.ui.components
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -9,6 +10,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.padding
@@ -74,6 +76,13 @@ data class PanelRow(
     val modifier: Modifier = Modifier,
     /** Row-level target. Null = plain content, no chevron (already-clickable rows). */
     val onClick: (() -> Unit)? = null,
+    /**
+     * ux47: optional full-row background (state tint). Painted on the WHOLE row
+     * strip — chevron reserve included — so a tinted row cannot read as clipped
+     * where the content Box hands off to the affordance column (vision finding,
+     * runs/ux46/00-home.png). Null keeps the plain surface.
+     */
+    val background: Color? = null,
     val content: @Composable () -> Unit,
 )
 
@@ -102,13 +111,14 @@ fun RowGroupPanel(
                     )
                 }
                 val target = row.onClick
+                val rowBackground = row.background?.let { Modifier.background(it) } ?: Modifier
                 if (target == null) {
-                    Box(modifier = row.modifier.fillMaxWidth()) { row.content() }
+                    Box(modifier = rowBackground.then(row.modifier).fillMaxWidth()) { row.content() }
                 } else {
                     // play-07's row anatomy: the 56-72dp strip IS the target, with a
                     // quiet chevron at the panel's right edge. The content keeps its
                     // own padding so nothing about the row's anatomy moved.
-                    Box(modifier = row.modifier.fillMaxWidth().clickable(onClick = target)) {
+                    Box(modifier = rowBackground.then(row.modifier).fillMaxWidth().clickable(onClick = target)) {
                         Row(
                             // ux38 issue 5 (4) (vs play-07): 56dp is the reference's
                             // row size AT 1.0; the floor has to rise with OS font scale
