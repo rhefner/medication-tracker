@@ -205,8 +205,8 @@ class Ux42DecisionTest {
         // The whole finding: the same word must never appear about a row that never
         // moved the bottle.
         assertFalse(backfilledText.contains("restored"))
-        assertTrue(backfilledText.contains("stock is unchanged"))
-        assertTrue(backfilledText.contains("logged after the day"))
+        assertTrue(backfilledText.contains("stock unchanged"))
+        assertTrue(backfilledText.contains("late entry removed"))
     }
 
     @Test

@@ -1277,8 +1277,10 @@ private fun DoseActionsBlock(
                             // .undoDose), so "restores stock" is not what this Undo does
                             // — a reader gets the same claim as the Snackbar.
                             .semantics {
+                                // ux52 (DC-03): active voice, no parenthetical, no
+                                // noun-'take' — mirrors Repository.undoOutcomeText.
                                 contentDescription = if (backfilled)
-                                    "Undo - reverts this entry; stock is unchanged (this take was logged after the day)"
+                                    "Undo - puts this entry back; the late entry was logged after the day, so stock stays as it is"
                                 else
                                     "Undo - reverts this entry and restores stock if tracked"
                             },

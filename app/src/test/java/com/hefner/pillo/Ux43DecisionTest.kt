@@ -149,7 +149,7 @@ class Ux43DecisionTest {
             Repository.undoOutcomeText(com.hefner.pillo.data.Repository.Companion.UndoOutcome(1, false)),
         )
         assertEquals(
-            "Entry reverted - stock is unchanged (that take was logged after the day)",
+            "Entry reverted - late entry removed, stock unchanged",
             Repository.undoOutcomeText(com.hefner.pillo.data.Repository.Companion.UndoOutcome(1, true)),
         )
     }

@@ -217,7 +217,11 @@ class Repository(
          */
         fun undoOutcomeText(outcome: UndoOutcome): String = when {
             outcome.state != UndoOutcome.REVERTED -> "Nothing to undo"
-            outcome.manualRow == true -> "Entry reverted - stock is unchanged (that take was logged after the day)"
+            // ux52 (DC-03, runs/iter1/critics/delight.json): the old manual-row
+            // line ended in a passive parenthetical — "(that take was logged
+            // after the day)" — harness-speak, noun-'take', blame-shaped. One
+            // active clause, same facts.
+            outcome.manualRow == true -> "Entry reverted - late entry removed, stock unchanged"
             else -> "Entry reverted - stock restored"
         }
     }
