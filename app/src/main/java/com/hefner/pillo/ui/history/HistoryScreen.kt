@@ -329,7 +329,13 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                 // ux38 issue 3 (4): the header now names the kind of day it is, so a
                 // day whose coverage came from a back-fill cannot read as a normal
                 // full day when scrolled past.
-                val backfilledCount = state.rows.count { it.dayLabel == dayLabel && it.log.manual }
+                val backfilledCount = state.rows.count {
+                    it.dayLabel == dayLabel && it.log.manual &&
+                        // ux46: same-day late takes are Late, not back-dated
+                        !UxDecision.isSameDayLate(
+                            it.log.scheduledAt, it.log.actionAt, ZoneId.systemDefault(),
+                        )
+                }
                 item(key = "hdr-day-$dayLabel") {
                     SectionHeader(
                         text = dayLabel,
@@ -482,7 +488,12 @@ private fun HistoryRowContent(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (row.log.manual) {
+                if (row.log.manual &&
+                    // ux46: same-day late take badges Late; only cross-day is Back-dated
+                    !UxDecision.isSameDayLate(
+                        row.log.scheduledAt, row.log.actionAt, ZoneId.systemDefault(),
+                    )
+                ) {
                     StatusBadge(StatusVariant.BackDated)
                 }
             }

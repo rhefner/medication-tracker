@@ -59,7 +59,9 @@ object Adherence {
             // but NOT streak credit — nothing reminded the user that day, so letting
             // a late memory complete a day would buy the streak with memory instead
             // of adherence (the same reason the calendar blocks past-day Take/Skip).
-            .filter { !it.manual }
+            // ux46: the same-day carve-out — a take recorded on the slot's OWN day
+            // was reminded that day; it is a late take, not a memory, and counts.
+            .filter { !it.manual || UxDecision.isSameDayLate(it.scheduledAt, it.actionAt, zone) }
             .groupBy {
                 // Credit the dose to the day of its SCHEDULED slot, not when it was taken,
                 // so a dose taken after midnight counts for the correct day.

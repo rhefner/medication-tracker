@@ -137,7 +137,11 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
                         sel.isBefore(today) -> SlotStatus.MISSED
                         else -> SlotStatus.UPCOMING
                     }
-                    add(CalSlot(slotMillis, med, status, log?.manual == true))
+                    // ux46: same-day late takes badge Late, not Back-dated — the
+                    // cross-day memory is the only out-of-band kind (UxDecision).
+                    val backfilled = log?.manual == true &&
+                        !UxDecision.isSameDayLate(slotMillis, log!!.actionAt, zone)
+                    add(CalSlot(slotMillis, med, status, backfilled))
                 }
             }
         }.sortedBy { it.slotMillis }

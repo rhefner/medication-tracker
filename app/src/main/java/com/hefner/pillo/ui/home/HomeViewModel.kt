@@ -8,6 +8,7 @@ import com.hefner.pillo.data.Repository
 import com.hefner.pillo.domain.Adherence
 import com.hefner.pillo.domain.DayAdherence
 import com.hefner.pillo.domain.DoseAction
+import com.hefner.pillo.domain.UxDecision
 import com.hefner.pillo.domain.Medication
 import com.hefner.pillo.domain.StockLogic
 import com.hefner.pillo.ui.components.PastDoseOption
@@ -249,7 +250,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     // back-dated TAKEN row already reads LATE here; carrying
                     // log.manual makes the row say WHY it is late instead of leaving
                     // the day's arithmetic to be explained only in History.
-                    items += DoseItem(med, slotMillis, statusFor(slotMillis, log, now), log.manual)
+                    // ux46: a SAME-DAY late take badges Late, not Back-dated — the
+                    // cross-day memory is the only out-of-band kind.
+                    val backfilled = log.manual && !UxDecision.isSameDayLate(slotMillis, log.actionAt, zone)
+                    items += DoseItem(med, slotMillis, statusFor(slotMillis, log, now), backfilled)
                 } else {
                     // Unlogged past slot today: keep visible all day as MISSED.
                     items += DoseItem(med, slotMillis, DoseUiStatus.MISSED)

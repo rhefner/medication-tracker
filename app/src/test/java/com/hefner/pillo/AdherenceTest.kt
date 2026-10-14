@@ -7,6 +7,7 @@ import com.hefner.pillo.domain.DoseLog
 import com.hefner.pillo.domain.Medication
 import com.hefner.pillo.domain.Schedule
 import com.hefner.pillo.domain.ScheduleType
+import com.hefner.pillo.domain.UxDecision
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.LocalDate
@@ -121,5 +122,45 @@ class AdherenceTest {
         assertEquals(45, window.size)
         assertEquals(40, Adherence.currentStreak(window))
         assertEquals(100, Adherence.percent(window))
+    }
+
+    @Test
+    fun `ux46 same-day late take counts for adherence, cross-day does not`() {
+        val med = Medication(
+            id = 1,
+            name = "Test",
+            strength = "10 mg",
+            amount = "1",
+            notes = "",
+            colorArgb = 0L,
+            iconKey = "pill",
+            active = true,
+            schedule = Schedule(ScheduleType.DAILY, times = listOf(LocalTime.of(8, 0))),
+            stockTrackingEnabled = false,
+            stockCount = 0,
+            refillThreshold = 0,
+        )
+        val today = LocalDate.parse("2026-01-05")
+        val todaySlot = today.atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
+        val yesterday = today.minusDays(1)
+        val yesterdaySlot = yesterday.atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
+        val logs = listOf(
+            // same-day late: >1h after the slot but SAME day -> manual derived true,
+            // yet it was reminded that day: counts (ux46 carve-out).
+            DoseLog(id = 1, medId = 1, medName = "Test", scheduledAt = todaySlot,
+                actionAt = todaySlot + 5 * 60 * 60_000L, action = DoseAction.TAKEN, prn = false,
+                manual = true),
+            // cross-day memory: stays excluded, the ux37 rule unchanged.
+            DoseLog(id = 2, medId = 1, medName = "Test", scheduledAt = yesterdaySlot,
+                actionAt = todaySlot + 30 * 60_000L, action = DoseAction.TAKEN, prn = false,
+                manual = true),
+        )
+        val window = Adherence.windowDays(listOf(med), logs, today, zone, window = 2)
+        assertEquals(1, window[0].taken)   // today: same-day late counts
+        assertEquals(0, window[1].taken)   // yesterday: cross-day memory does not
+        // the predicate itself: same-day true, cross-day false, unslotted guard
+        assertEquals(true, UxDecision.isSameDayLate(todaySlot, todaySlot + 5 * 60 * 60_000L, zone))
+        assertEquals(false, UxDecision.isSameDayLate(yesterdaySlot, todaySlot + 30 * 60_000L, zone))
+        assertEquals(false, UxDecision.isSameDayLate(-1, todaySlot, zone))
     }
 }

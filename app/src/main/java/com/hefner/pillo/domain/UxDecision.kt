@@ -239,6 +239,20 @@ object UxDecision {
         rowDay == today
 
     /**
+     * ux46: the same-day carve-out in the back-dated rule. `LogKinds.isBackdated`
+     * fires one hour after the slot, which is right for the STOCK/undo semantics but
+     * over-broad for ADHERENCE and the badge: a take whose action happened on the
+     * slot's OWN day was reminded that day — it is LATE, not a back-filled memory.
+     * Only a cross-day entry is the "nothing reminded me that day" case the ux37/42
+     * exclusion was written for. One predicate, read at every consumer (adherence
+     * credit, Home/History/Calendar badges), so the surfaces cannot disagree.
+     */
+    fun isSameDayLate(scheduledAt: Long, actionAt: Long, zone: ZoneId): Boolean =
+        scheduledAt > 0 &&
+            Instant.ofEpochMilli(scheduledAt).atZone(zone).toLocalDate() ==
+            Instant.ofEpochMilli(actionAt).atZone(zone).toLocalDate()
+
+    /**
      * The app's ONE log window (ux43 issue 2, second half): the past-dose entry reaches
      * back here, History streams here and captions here, and the Calendar must read the
      * SAME span it shows heat for, so no route under- or over-promises coverage. (Home

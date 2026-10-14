@@ -98,7 +98,7 @@ class Ux37DomainTest {
         val logs = listOf(
             DoseLog(1, 1, "Metformin", y8, y8 + 60_000, DoseAction.TAKEN, prn = false),
             DoseLog(2, 1, "Metformin", y20, y20 + 60_000, DoseAction.TAKEN, prn = false),
-            DoseLog(3, 1, "Metformin", t8, t8 + 2 * 3_600_000, DoseAction.TAKEN, prn = false, manual = true),
+            DoseLog(3, 1, "Metformin", t8, t8 + 26 * 3_600_000, DoseAction.TAKEN, prn = false, manual = true),
         )
         val window = Adherence.windowDays(listOf(med), logs, LocalDate.parse("2026-01-06"), zone, window = 2)
         val today = window.first { it.date == LocalDate.parse("2026-01-06") }
