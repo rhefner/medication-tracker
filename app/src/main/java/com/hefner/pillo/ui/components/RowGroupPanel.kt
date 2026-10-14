@@ -1,4 +1,7 @@
 package com.hefner.pillo.ui.components
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
@@ -102,7 +105,7 @@ fun RowGroupPanel(
         color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.panel)) {
             rows.forEachIndexed { index, row ->
                 if (index > 0) {
                     HorizontalDivider(
@@ -111,7 +114,26 @@ fun RowGroupPanel(
                     )
                 }
                 val target = row.onClick
-                val rowBackground = row.background?.let { Modifier.background(it) } ?: Modifier
+                val rowBackground = row.background?.let { tint ->
+                    // ux58: a bare background rect squared off the panel's rounded
+                    // ends (runs/ux58 zoom: top corners 0-1px vs rounded bottom).
+                    // Shape the tint per position: first row gets the top radii,
+                    // last row the bottom, lone row the full panel radius (24dp,
+                    // PilloRadius.panel); interior rows stay square behind the
+                    // dividers. PilloRadius.panel lives in ui.theme.
+                    val p = com.hefner.pillo.ui.theme.PilloRadius
+                    val shape = when {
+                        rows.size == 1 -> RoundedCornerShape(p.panel)
+                        index == 0 -> RoundedCornerShape(
+                            topStart = p.panel, topEnd = p.panel,
+                        )
+                        index == rows.size - 1 -> RoundedCornerShape(
+                            bottomStart = p.panel, bottomEnd = p.panel,
+                        )
+                        else -> RectangleShape
+                    }
+                    Modifier.background(tint, shape)
+                } ?: Modifier
                 if (target == null) {
                     Box(modifier = rowBackground.then(row.modifier).fillMaxWidth()) { row.content() }
                 } else {

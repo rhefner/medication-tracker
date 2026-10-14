@@ -4,5 +4,8 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowBackground">?android:colorBackground</item>
+        <!-- ux58: light mode rendered pale system glyphs on the near-white
+             canvas (runs/ux57 vision) - dark glyphs on light, light on dark. -->
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>
