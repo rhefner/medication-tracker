@@ -55,6 +55,8 @@ data class HistoryState(
     /** Active filters (null = show everything). */
     val filterMedId: Long? = null,
     val filterStatus: StatusFilter? = null,
+    /** ux45: per-day adherence over the streak's own window, oldest-first for the heat strip. */
+    val heatDays: List<DayAdherence> = emptyList(),
     /** (id, name) for every med present in history — drives the med filter chips. */
     val medOptions: List<Pair<Long, String>> = emptyList(),
     /** ux37 issue 6: active meds offered by the "Add past dose" sheet. */
@@ -200,6 +202,9 @@ class HistoryViewModel(app: Application) : AndroidViewModel(app) {
             loading = false,
             streak = Adherence.currentStreak(days),
             percent = Adherence.percent(days),
+            // ux45 (vs play-04): the same window the streak reads, exposed for the
+            // heat-map strip — no second adherence query, no diverging coverage.
+            heatDays = days,
             rows = visible.map { log ->
                 val at = Instant.ofEpochMilli(log.actionAt).atZone(zone)
                 LogRow(log, at.toLocalDate().format(dayFmt), TimeFmt.format(log.actionAt, settings.clock24h))

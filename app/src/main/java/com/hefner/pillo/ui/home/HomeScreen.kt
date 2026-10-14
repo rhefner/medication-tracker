@@ -486,12 +486,16 @@ fun HomeScreen(
                             )
                             Column(modifier = Modifier.weight(1f, fill = false)) {
                                 Text(
-                                    "Alarms may be blocked",
+                                    // ux45 (delight DC-01): benefit-first title, not a
+                                    // threat — the card says what the user GETS.
+                                    "Keep alarms on time",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    "Battery optimization can delay medication alarms. Tap to allow.",
+                                    // ux45 (delight DC-01): the ask plus the reassurance
+                                    // in one breath; no second bare "Allow" on the screen.
+                                    "Let Pillo skip battery limits so alarms ring exactly when scheduled. Your schedule stays on this device.",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
@@ -504,11 +508,11 @@ fun HomeScreen(
                                     runCatching { homeContext.startActivity(intent) }
                                 },
                                 modifier = Modifier.heightIn(min = 48.dp),
-                            ) { Text("Allow") }
+                            ) { Text("Allow alarms") }
                             TextButton(
                                 onClick = { viewModel.dismissBatteryOpt() },
                                 modifier = Modifier.heightIn(min = 48.dp),
-                            ) { Text("Dismiss") }
+                            ) { Text("Later") }
                         }
                     }
                 }
@@ -694,56 +698,24 @@ fun HomeScreen(
                             enter = scaleIn(initialScale = 0.85f, animationSpec = tween(320)) +
                                 slideInVertically(tween(320)) { it / 2 },
                         ) {
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 12.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                ),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        Icons.Default.Medication,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(end = 12.dp).size(28.dp),
-                                    )
-                                    Column {
-                                        Text(
-                                            // ux30 E4: was "Step 1 of 2" — a two-step
-                                            // promise with no Step 2 anywhere. Plain
-                                            // eyebrow until a real Step 2 is designed.
-                                            "Getting started",
-                                            style = MaterialTheme.typography.labelMedium,
-                                        )
-                                        Text(
-                                            "Welcome to Pillo",
-                                            style = MaterialTheme.typography.headlineSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        Spacer(Modifier.height(8.dp))
-                                        Text(
-                                            "Add a medication, pick a schedule, and we'll remind you " +
-                                                "with a full-screen alarm until you take it, skip it, or snooze it.",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                        )
-                                        Spacer(Modifier.height(12.dp))
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Button(onClick = onAddMed) {
-                                                Text("Add your first medication")
-                                            }
-                                            TextButton(onClick = { viewModel.dismissWelcome() }) {
-                                                Text("Dismiss")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                            // ux45 (vs play-01): the first-run welcome is the reference's
+                            // onboarding hero — navy poster wash, benefit-first headline,
+                            // trust bar ("No sign-up · 100% private · On-device") — not a
+                            // plain primaryContainer panel. Dismiss survives as the quiet
+                            // secondary action; the hero copy (ux30 E4) is unchanged.
+                            HeroEmptyState(
+                                emoji = "💊",
+                                headline = "Welcome to Pillo",
+                                sub = "Add a medication, pick a schedule, and we'll remind you " +
+                                    "with a full-screen alarm until you take it, skip it, or snooze it.",
+                                emphasisWord = "Pillo",
+                                ctaLabel = "Add your first medication",
+                                onCta = onAddMed,
+                                secondaryLabel = "Dismiss",
+                                onSecondary = { viewModel.dismissWelcome() },
+                                trustLine = "No sign-up · 100% private · On-device",
+                                modifier = Modifier.padding(vertical = 12.dp),
+                            )
                         }
                     } else {
                         // ux34 H2 (vs play-01/05/08): hero empty state — the "All caught

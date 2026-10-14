@@ -17,6 +17,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +51,13 @@ fun HeroEmptyState(
     emphasisWord: String? = null,
     ctaLabel: String? = null,
     onCta: (() -> Unit)? = null,
+    // ux45 (vs play-01): the onboarding hero carries the reference's trust bar
+    // ("No Sign-up | 100% Private") as a quiet caption under the CTA.
+    trustLine: String? = null,
+    // ux45: a quiet secondary action (e.g. the welcome hero's Dismiss) that must
+    // NOT rival the primary CTA — rendered as a borderless text action.
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     // ux35 F0: poster ramp comes from the shared brand tokens (ui/theme) — no
@@ -140,6 +148,25 @@ fun HeroEmptyState(
                 ) {
                     Text(ctaLabel, fontWeight = FontWeight.Bold)
                 }
+            }
+            if (secondaryLabel != null && onSecondary != null) {
+                TextButton(
+                    onClick = onSecondary,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                ) {
+                    Text(secondaryLabel)
+                }
+            }
+            if (trustLine != null) {
+                Text(
+                    trustLine,
+                    style = MaterialTheme.typography.labelMedium,
+                    letterSpacing = 0.6.sp,
+                    color = subInk.copy(alpha = 0.85f),
+                    // the trust bar is part of the hero's single TalkBack line
+                    modifier = Modifier.semantics { contentDescription = trustLine },
+                )
             }
         }
     }

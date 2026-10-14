@@ -54,13 +54,13 @@ present "Permissions needed" && CARD_GONE=0 || CARD_GONE=1
 echo "  ('Permissions needed' card still visible: $CARD_GONE -> 1 means it self-resolved)"
 anr_dismiss
 
-# 2. battery / exact-alarm card: its own "Allow" CTA (exact match)
+# 2. battery / exact-alarm card: its own "Allow alarms" CTA (exact match; ux45 copy)
 BATTERY_CARD=absent
 WL=0
-if present "Alarms may be blocked"; then
+if present "Keep alarms on time"; then
   BATTERY_CARD=present
-  tap_exact "Allow" >/dev/null 2>&1; sleep 2.5
-  echo "  (tapped battery 'Allow'; focus now: $(pkg_of))"
+  tap_exact "Allow alarms" >/dev/null 2>&1; sleep 2.5
+  echo "  (tapped battery 'Allow alarms'; focus now: $(pkg_of))"
   shot "tapped-allow-battery-optimization"
   WL=$(S shell dumpsys deviceidle 2>/dev/null | grep -c "$PKG")
   echo "deviceidle whitelist entries for $PKG: $WL"

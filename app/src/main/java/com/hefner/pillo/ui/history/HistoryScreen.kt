@@ -6,6 +6,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -63,12 +64,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.domain.DoseAction
+import com.hefner.pillo.domain.DayAdherence
 import com.hefner.pillo.domain.UxDecision
 import com.hefner.pillo.ui.components.AddRow
 import com.hefner.pillo.ui.components.HeroEmptyState
@@ -77,6 +81,7 @@ import com.hefner.pillo.ui.components.RowGroupPanel
 import com.hefner.pillo.ui.components.SkeletonPanel
 import com.hefner.pillo.ui.components.panelRow
 import com.hefner.pillo.ui.theme.pilloBrand
+import com.hefner.pillo.ui.theme.heatStep
 import com.hefner.pillo.ui.theme.pilloGroupGap
 import com.hefner.pillo.ui.components.SectionEyebrow
 import com.hefner.pillo.ui.components.SectionHeader
@@ -206,6 +211,13 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                     streak = state.streak,
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+            // ux45 (vs play-04): the adherence heat-map strip — the reference's
+            // record screen reads the month as color before any list. One cell per
+            // day of the SAME window the streak/percent read (heatDays), brand
+            // heat rungs via heatStep, no second adherence source.
+            if (state.heatDays.isNotEmpty()) {
+                item(key = "history-heat") { HeatStrip(days = state.heatDays) }
             }
             // Med filter chips (All + every med present in history)
             if (state.medOptions.isNotEmpty()) {
@@ -580,6 +592,51 @@ private fun DetailLine(label: String, value: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(value, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/**
+ * ux45 (vs play-04): the adherence heat-map strip. One cell per day, oldest on the
+ * left; a day's rung is the brand's own `heatStep` mapping (the calendar's, not a
+ * new scale), days with nothing scheduled wear the quiet surfaceVariant. Every cell
+ * carries its fact as contentDescription so the strip is data, not decoration.
+ */
+@Composable
+private fun HeatStrip(days: List<DayAdherence>, modifier: Modifier = Modifier) {
+    val brand = pilloBrand()
+    val emptyCell = MaterialTheme.colorScheme.surfaceVariant
+    val ordered = remember(days) { days.sortedBy { it.date } }
+    val dayFmt = DateTimeFormatter.ofPattern("EEE, MMM d")
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            ordered.forEach { day ->
+                val alpha = heatStep(day.taken, day.scheduled)
+                val desc = if (day.scheduled == 0) {
+                    "${day.date.format(dayFmt)} · no doses scheduled"
+                } else {
+                    "${day.date.format(dayFmt)} · ${day.taken} of ${day.scheduled} taken"
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(14.dp)
+                        .background(
+                            if (alpha <= 0f) emptyCell else brand.blue.copy(alpha = alpha),
+                            RoundedCornerShape(3.dp),
+                        )
+                        .semantics { contentDescription = desc },
+                )
+            }
+        }
+        Text(
+            "Last ${ordered.size} days · darker = fuller day",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 

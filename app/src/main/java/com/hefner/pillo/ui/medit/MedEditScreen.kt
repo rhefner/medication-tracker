@@ -146,7 +146,12 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
             TopAppBar(
                 title = { Text(if (medId == 0L) "New medication" else "Edit medication") },
                 navigationIcon = {
-                    TextButton(onClick = { if (dirty) showDiscard = true else onDone() }) { Text("Cancel") }
+                    // ux45 (a11y residual): the form's primary actions carry the same
+                    // explicit-name contract as its fields (ux44's sweep, completed).
+                    TextButton(
+                        onClick = { if (dirty) showDiscard = true else onDone() },
+                        modifier = Modifier.semantics { contentDescription = "Cancel" },
+                    ) { Text("Cancel") }
                 },
             )
         },
@@ -171,7 +176,11 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
                     // Always enabled while loaded: a blocked Save must explain itself,
                     // not guess at a disabled state the user can't interpret.
                     enabled = form.loaded,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        // ux45 (a11y residual): named like the fields, per the sweep.
+                        .semantics { contentDescription = "Save medication" },
                 ) { Text("Save") }
                 if (medId > 0) {
                     TextButton(

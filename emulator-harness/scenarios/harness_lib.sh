@@ -52,23 +52,40 @@ anr_dismiss() {
 }
 
 # dump : refresh ui-latest.xml without a screenshot (for element location)
-dump() {
-  S shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-  S pull /sdcard/ui.xml "$SC_DIR/ui-latest.xml" >/dev/null 2>&1
-  [ -s "$SC_DIR/ui-latest.xml" ] || sleep 1
-  return 0
+# _dumpnode <dest> : fresh UI dump into <dest>. ux45 harness repair: a failed
+# uiautomator dump used to leave the PREVIOUS /sdcard/ui.xml in place, and the
+# pull happily restored it — 09-fontScale then analyzed the wrong screen and
+# reported 0 overlaps (false-negative). Now the remote file is removed first and
+# the pull is verified to contain nodes before it replaces <dest>.
+_dumpnode() {
+  local dest="$1" tmp="$1.tmp" i
+  for i in 1 2 3; do
+    S shell rm -f /sdcard/ui.xml >/dev/null 2>&1
+    S shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+    S pull /sdcard/ui.xml "$tmp" >/dev/null 2>&1
+    if [ -s "$tmp" ] && grep -q '<node' "$tmp" 2>/dev/null; then
+      mv -f "$tmp" "$dest"; return 0
+    fi
+    sleep 1.5
+  done
+  rm -f "$tmp" 2>/dev/null
+  return 1
 }
+
+dump() { _dumpnode "$SC_DIR/ui-latest.xml"; }
 
 # shot <label> : screencap -> NN-step.png + ui-NN.xml, journal the step
 shot() {
   local label="$1" n
   STEP=$((STEP+1)); n=$(printf %02d "$STEP")
   S exec-out screencap -p > "$SC_DIR/${n}-step.png"
-  S shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-  S pull /sdcard/ui.xml "$SC_DIR/ui-${n}.xml" >/dev/null 2>&1
-  if [ ! -s "$SC_DIR/ui-${n}.xml" ]; then sleep 1; S pull /sdcard/ui.xml "$SC_DIR/ui-${n}.xml" >/dev/null 2>&1; fi
-  [ -s "$SC_DIR/ui-${n}.xml" ] || { sleep 2; S shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; S pull /sdcard/ui.xml "$SC_DIR/ui-${n}.xml" >/dev/null 2>&1; }
-  cp -f "$SC_DIR/ui-${n}.xml" "$SC_DIR/ui-latest.xml"
+  _dumpnode "$SC_DIR/ui-$n.xml" || true
+  cp -f "$SC_DIR/ui-$n.xml" "$SC_DIR/ui-latest.xml" 2>/dev/null
+  # ux45 harness repair: an unchanged frame is a finding, not evidence of action —
+  # say so inline instead of letting byte-identical before/after pairs pose as proof.
+  PREV_N=$(printf %02d $((10#$n-1)))
+  [ -f "$SC_DIR/${PREV_N}-step.png" ] && cmp -s "$SC_DIR/${PREV_N}-step.png" "$SC_DIR/${n}-step.png" \
+    && echo "[$SC_NAME] note: step $n frame is byte-identical to $PREV_N (no visible change)"
   python3 "$HERE/lib/journal.py" "$SC_DIR" "$label" "$n"
   echo "[$SC_NAME] step $n: $label"
 }
@@ -109,14 +126,27 @@ dismiss_ime() {
 
 # scroll_to <needle> : dismiss IME, then swipe until needle appears (max 8 tries)
 scroll_to() {
+  # ux45 harness repair: '1 time, daily' (schedule presets) was unreachable — the
+  # fixed 700px down-swipe either overshot the chip inside the form's scroll or
+  # never reached it, and there was no way back. Now: variable stride, then a
+  # bounded up-swipe recovery pass before giving up.
   local n="$1" i=0
   present "$n" && return 0
   dismiss_ime
-  while [ $i -lt 8 ]; do
+  while [ $i -lt 6 ]; do
     S shell input swipe 540 1600 540 900 500 >/dev/null 2>&1
     sleep 1
     present "$n" && return 0
     i=$((i+1))
+  done
+  # overshoot recovery: shorter swipes, then walk back up
+  for i in 1 2 3; do
+    S shell input swipe 540 1400 540 1000 400 >/dev/null 2>&1; sleep 1
+    present "$n" && return 0
+  done
+  for i in 1 2 3; do
+    S shell input swipe 540 1000 540 1500 400 >/dev/null 2>&1; sleep 1
+    present "$n" && return 0
   done
   echo "[$SC_NAME] WARN scroll_to: '$n' not reachable"; return 1
 }
