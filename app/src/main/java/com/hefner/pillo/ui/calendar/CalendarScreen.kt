@@ -326,10 +326,22 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                                                             // not adherence. pilloBrand()
                                                             // .blue is royal blue
                                                             // everywhere.
-                                                            if (heatAlpha > 0f) {
-                                                                heatBlue.copy(alpha = heatAlpha)
-                                                            } else {
-                                                                Color.Transparent
+                                                            // ux49 (dark audit, runs/ux48):
+                                                            // a 0% day with doses
+                                                            // scheduled is INFORMATION —
+                                                            // a transparent circle made
+                                                            // the whole month read
+                                                            // heat-less. Quiet visible
+                                                            // rung for "scheduled, none
+                                                            // taken"; days with nothing
+                                                            // scheduled stay empty.
+                                                            when {
+                                                                heatAlpha > 0f ->
+                                                                    heatBlue.copy(alpha = heatAlpha)
+                                                                day.total > 0 ->
+                                                                    MaterialTheme.colorScheme.surfaceVariant
+                                                                else ->
+                                                                    Color.Transparent
                                                             },
                                                             CircleShape,
                                                         ),

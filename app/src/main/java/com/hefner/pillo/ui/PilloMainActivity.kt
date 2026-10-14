@@ -381,7 +381,11 @@ private fun RowScope.NavTab(
         // ux40 issue 3 (3) (vs play-03): selection is ONE wash, and the nav pill is
         // one of its four consumers — 0.22 was this screen's private opinion.
         val pillFill = if (selected) brandSelectionWash() else Color.Transparent
-        val iconInk = if (selected) brand.blue
+        // ux49 (dark audit, runs/ux48/02-home-dark.png): the selected tab's ink wears
+        // the legible-blue rung (blueOnSurface), not the bright fill blue — the same
+        // two-rung rule the Due chip and progress ink already follow (ux37/43): the
+        // bright blue is a FILL color and reads ~1.6:1 on the dark canvas.
+        val iconInk = if (selected) brand.blueOnSurface
         else MaterialTheme.colorScheme.onSurfaceVariant
         Box(
             modifier = Modifier
@@ -400,7 +404,8 @@ private fun RowScope.NavTab(
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (selected) brand.blue else Color.Transparent,
+            // ux49: same legible-ink rung as the icon (see above).
+            color = if (selected) brand.blueOnSurface else Color.Transparent,
         )
     }
 }
