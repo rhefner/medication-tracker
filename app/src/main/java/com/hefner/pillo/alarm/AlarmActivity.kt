@@ -1093,11 +1093,15 @@ private fun AlarmScreen(
                         // (ux40 issue 1 (3): the floor is one number, not one per screen).
                         ExitCircleButton(
                             icon = Icons.Default.Schedule,
-                            label = "Later",
+                            // ux54/DC-04 (delight): the welcome promises "take it,
+                            // skip it, or snooze it" and Settings says "Default
+                            // snooze" — the poster chip was the only surface calling
+                            // it "Later". One vocabulary: Snooze.
+                            label = "Snooze",
                             onClick = { showReschedule = true },
                             fill = posterDim,
                             ink = posterOnInk,
-                            description = "Log this for later - pick a time, nothing is logged",
+                            description = "Pause this alarm - pick a new time, nothing is logged",
                         )
                         ExitCircleButton(
                             icon = Icons.Default.Close,

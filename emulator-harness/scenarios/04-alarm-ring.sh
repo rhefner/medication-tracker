@@ -102,7 +102,11 @@ picker_view() {
 # picker_dial <content-desc-substring> : tap a dial node and return 0 if hit
 picker_dial() {
   local c
-  c=$(python3 "$HERE/lib/find_coord.py" "$SC_DIR/ui-latest.xml" "$1" 2>/dev/null)
+  # ux54: exact-match first — '2 o'clock' substring-contains inside '12 o'clock',
+  # so hour 2 dialed 12 (runs/ux54: picker stuck 12:15/12:25, slot saved 12:xx,
+  # next occurrence rolled to tomorrow). Falls back to substring for minutes.
+  c=$(python3 "$HERE/lib/find_exact.py" "$SC_DIR/ui-latest.xml" "$1" 2>/dev/null)
+  [ -z "$c" ] && c=$(python3 "$HERE/lib/find_coord.py" "$SC_DIR/ui-latest.xml" "$1" 2>/dev/null)
   [ -z "$c" ] && return 1
   S shell input tap $c >/dev/null 2>&1; sleep 1.3
   echo "[$SC_NAME] dialed '$1' @ $c"
@@ -142,7 +146,11 @@ set_slot_time() {
   apc=$(python3 "$HERE/lib/find_coord.py" --exact "$SC_DIR/ui-latest.xml" "$ap" 2>/dev/null)
   [ -n "$apc" ] && { S shell input tap $apc >/dev/null 2>&1; sleep 1; echo "[$SC_NAME] chose $ap @ $apc"; }
   picker_view hour
-  picker_dial "${h12} o'clock" || echo "[$SC_NAME] WARN hour dial miss ($h12 o'clock)"
+  # ux54: hour marks are BARE NUMERALS ('2') — the 'N o'clock' desc exists only
+  # on the selected hour, and '2 o'clock' substring-matches '12 o'clock' (the
+  # ux54 verify runs dialed 12 when asked for 2; picker stuck at 12:xx). Exact
+  # numeral, fallback to the desc form.
+  picker_dial "$h12" || picker_dial "${h12} o'clock" || echo "[$SC_NAME] WARN hour dial miss ($h12)"
   picker_view minutes
   # ux50: minute marks render as bare zero-padded numbers ('05'), no 'minutes'
   # suffix — the old '05 minutes' needle always missed (runs/ux50/04-final2
@@ -162,9 +170,13 @@ anr_dismiss
 shot "alarm-scenario-home"
 
 # ---------------------------------------------------------------- arm the alarm
-# minutes rounded UP to the next multiple of 5, ~1-4 minutes ahead.
+# minutes rounded UP to the next multiple of 5, ~6-10 minutes ahead.
+# ux54: the old +90s lead put the ring INSIDE the form dance (edit-fallback
+# retries + create ~2-4min) — the wait expired at the ring boundary and the
+# 2:15 save raced the 2:15 alarm (runs/ux54/04-verify FAIL). Lead must exceed
+# the worst-case path.
 NOW_EPOCH=$(S shell date +%s | tr -d '\r\n')
-TARGET_EPOCH=$(( ((NOW_EPOCH + 90) / 300 + 1) * 300 ))
+TARGET_EPOCH=$(( ((NOW_EPOCH + 360) / 300 + 1) * 300 ))
 TARGET=$(S shell date -d "@$TARGET_EPOCH" "+%H:%M" | tr -d '\r\n')
 T_H=$((10#$(echo "$TARGET" | cut -d: -f1))); T_M=$(echo "$TARGET" | cut -d: -f2)
 T12=$(printf "%d" $T_H); [ "$T12" -gt 12 ] && T12=$((T12-12)); [ "$T12" -eq 0 ] && T12=12
@@ -266,14 +278,14 @@ if [ "$FIRED" = "yes" ]; then
   shot "alarm-ringing"
   echo "poster reached; AlarmActivity=$(S shell dumpsys activity activities 2>/dev/null | grep -c AlarmActivity)"
   VERBS=""
-  for v in Taken Skip Later Reschedule "View medications" "Skip all" "missed in" "WAITING" "RINGING"; do
+  for v in Taken Skip Snooze Later Reschedule "View medications" "Skip all" "missed in" "WAITING" "RINGING"; do
     present "$v" && VERBS="$VERBS + [$v]"
   done
   echo "poster vocabulary:$VERBS"
   shot "alarm-poster-actions"
 
-  if present "Later"; then
-    tap_exact "Later" >/dev/null 2>&1; sleep 3
+  if present "Snooze"; then
+    tap_exact "Snooze" >/dev/null 2>&1; sleep 3
     shot "alarm-after-later"
     N=$(S shell dumpsys activity activities 2>/dev/null | grep -c AlarmActivity)
     [ "$N" -gt 0 ] && LATER_EFFECT="poster-still-up(n=$N)" || LATER_EFFECT="dismissed+snooze-armed"
