@@ -82,6 +82,7 @@ import com.hefner.pillo.ui.components.HeroEmptyState
 import com.hefner.pillo.ui.theme.pilloBrand
 import com.hefner.pillo.ui.util.StatusBadge
 import com.hefner.pillo.ui.util.TimeFmt
+import com.hefner.pillo.ui.util.intervalDaysPhrase
 import java.time.DayOfWeek
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -523,7 +524,7 @@ private fun scheduleSummaryOf(s: Schedule, clock24h: Boolean): String {
                 .joinToString(", ") { it.name.take(3).replaceFirstChar { c -> c.uppercase() } }
             (if (days.isBlank()) "Weekly" else "$days at ") + s.times.joinToString(", ") { it.format(fmt) }
         }
-        ScheduleType.INTERVAL -> "Every ${s.intervalDays} day(s) at " + s.times.joinToString(", ") { it.format(fmt) }
+        ScheduleType.INTERVAL -> "${intervalDaysPhrase(s.intervalDays)} at " + s.times.joinToString(", ") { it.format(fmt) }
     }
 }
 

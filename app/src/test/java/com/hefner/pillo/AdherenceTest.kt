@@ -54,7 +54,7 @@ class AdherenceTest {
         )
         // 7/8 = 87.5% -> Math.round -> 88 (nearest percent, not truncated).
         assertEquals(88, Adherence.percent(days))
-        assertEquals(100, Adherence.percent(emptyList()))
+        assertEquals(Adherence.NO_DOSES, Adherence.percent(emptyList()))
     }
 
     @Test

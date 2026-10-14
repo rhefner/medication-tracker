@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.hefner.pillo.domain.Adherence
 import com.hefner.pillo.ui.theme.pilloBrand
 
 /**
@@ -74,13 +75,25 @@ fun StatCard(
         val statsRow: @Composable RowScope.() -> Unit = {
             Column(modifier = Modifier.weight(1f)) {
                 Text("Adherence", style = MaterialTheme.typography.labelMedium)
-                Text(
-                    "$shownPercent%",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                // ux44 (empty-state honesty): 0 doses can't be "100%" — show a dash and
+                // let the label say why, per the delight finding on absurd empty stats.
+                if (percent == Adherence.NO_DOSES) {
+                    Text(
+                        "–",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    Text(
+                        "$shownPercent%",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Column(
                 modifier = Modifier.weight(1f),
