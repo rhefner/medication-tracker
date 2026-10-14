@@ -265,7 +265,7 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
                             "Skipped" to StatusFilter.SKIPPED,
                             "Snoozed" to StatusFilter.SNOOZED,
                             "Expired" to StatusFilter.EXPIRED,
-                            "PRN" to StatusFilter.PRN,
+                            "As needed" to StatusFilter.PRN,
                         ).forEach { (label, filter) ->
                             FilterChip(
                                 selected = state.filterStatus == filter,
@@ -482,7 +482,7 @@ private fun HistoryRowContent(
                 Text(
                     buildString {
                         append(row.dayLabel).append(" · ").append(row.timeLabel)
-                        if (row.log.prn) append(" · PRN")
+                        if (row.log.prn) append(" · as needed")
                     },
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,

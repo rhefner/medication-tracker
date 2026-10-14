@@ -255,7 +255,11 @@ fun HomeScreen(
                     TextButton(
                         onClick = onOpenMeds,
                         modifier = Modifier.heightIn(min = 48.dp),
-                    ) { Text("Meds") }
+                    ) {
+                        // ux56/DC-07: 'Meds' beside the 'Pillo' title read as the
+                        // screen's name (nav tab is 'Today'); 'All meds' is unambiguous.
+                        Text("All meds")
+                    }
                 },
             )
         },
@@ -889,7 +893,9 @@ private fun PrnRowContent(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            StatusBadge("PRN", MaterialTheme.colorScheme.outline)
+            // ux56/DC-05+07 (delight): 'PRN' is pharmacy jargon — the Meds list the
+            // user just came from says 'As needed'; one vocabulary.
+            StatusBadge("As needed", MaterialTheme.colorScheme.outline)
             // ux28 C4: one filled element owns the row — the log action is a
             // FilledTonalButton, not tertiary text.
             FilledTonalButton(
