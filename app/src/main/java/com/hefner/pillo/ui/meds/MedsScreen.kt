@@ -215,16 +215,19 @@ fun MedsScreen(
                     if (activeRows.isNotEmpty()) {
                         // ux35 F3: empty scheduleType rows can't vanish — bucket them
                         // under Daily so nothing silently disappears from the list.
+                        // ux50: the old `.map` remapped EVERY empty bucket to
+                        // ("Every day", daily) — daily-only libraries produced three
+                        // identical "Every day" headers -> duplicate LazyColumn keys
+                        // -> IllegalArgumentException crash on Meds entry (observed
+                        // live, runs/ux50/04-retry4 + logcat 12:30:21). The empty
+                        // filter below already drops hollow buckets; labels are now
+                        // unique by construction and keys carry the bucket index.
                         val bySchedule: List<Pair<String, List<MedRow>>> = listOf(
                             "Every day" to activeRows.filter { it.med.schedule.type == ScheduleType.DAILY },
                             "On specific days" to activeRows.filter { it.med.schedule.type == ScheduleType.WEEKLY },
                             "Every N days" to activeRows.filter { it.med.schedule.type == ScheduleType.INTERVAL },
                             "As needed" to activeRows.filter { it.med.schedule.type == ScheduleType.PRN },
-                        ).map { (label, rows) ->
-                            if (rows.isEmpty()) {
-                                "Every day" to activeRows.filter { it.med.schedule.type == ScheduleType.DAILY }
-                            } else label to rows
-                        }.filter { (_, rows) -> rows.isNotEmpty() }
+                        ).filter { (_, rows) -> rows.isNotEmpty() }
                         // Merge any stray-type rows into the "Every day" bucket so the
                         // sum of the bucket rows always equals activeRows.size.
                         val strays = activeRows.filter { row ->
@@ -238,7 +241,7 @@ fun MedsScreen(
                             merged
                         }
                         buckets.forEachIndexed { bi, (label, rows) ->
-                            item(key = "hdr-${label.hashCode()}") {
+                            item(key = "hdr-$bi-${label.hashCode()}") {
                                 // ux36 issue 1 (vs play-07): Meds' one yellow moment —
                                 // the bucket's own count (the value half of the label +
                                 // value pair the iter35 spec asked for).
@@ -252,7 +255,7 @@ fun MedsScreen(
                             // plain content inside one Card, divided by outlineVariant
                             // hairlines; the FIRST group also carries the Add row 0
                             // (play-07), so the list panel owns the add affordance.
-                            item(key = "panel-active-${label.hashCode()}") {
+                            item(key = "panel-active-$bi-${label.hashCode()}") {
                                 // ux36 issue 2: one panel, not n islands — the Add
                                 // row leads the first bucket (play-07).
                                 val addRow: PanelRow? =

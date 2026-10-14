@@ -25,6 +25,32 @@ source /home/hef/pillo-android/emulator-harness/scenarios/harness_lib.sh
 # shellcheck disable=SC1091
 source /home/hef/pillo-android/emulator-harness/scenarios/nav_lib.sh
 
+# ux50 harness repair: 04 called find_add (defined only in 02) — undefined here,
+# so ADD was always empty and the blind '459 1900' fallback tapped a med ROW on a
+# populated Meds tab; the form never opened and every later step no-oped until
+# the 15-min timeout (runs/ux50/04-alarm-ring.log). Also: the form has NO
+# 'New medication' title (header is DETAILS) and the empty-state hero's card
+# center is a text no-op — the tap must land on the exact 'Add medication' node.
+# Verified live: find_exact -> 540 947 opens DETAILS/Name*.
+open_med_form() {
+  local i c
+  for i in 1 2 3; do
+    dump
+    c=$(python3 "$HERE/lib/find_exact.py" "$SC_DIR/ui-latest.xml" "Add medication" 2>/dev/null)
+    [ -z "$c" ] && c=$(tap_x "Add medication") || true
+    echo "[$SC_NAME] open_med_form try$i c=[$c] focus=$(S shell dumpsys window 2>/dev/null | grep -o 'mCurrentFocus=[^ }]*')"
+    if [ -n "$c" ]; then
+      S shell input tap $c >/dev/null 2>&1; sleep 2.5
+      dump; present "Strength" && return 0
+      S shell input keyevent 4 >/dev/null 2>&1; sleep 1  # wrong surface: back out
+    fi
+    nav_bottom Meds >/dev/null 2>&1; sleep 1.5
+  done
+  shot "alarm-form-unreachable"
+  echo "[$SC_NAME] FATAL: med form unreachable after 3 tries"
+  exit 9
+}
+
 # open_slot_editor : scroll the form until a "h:mm AM/PM" slot shows, tap it,
 # return 0 iff the analog picker appeared.
 open_slot_editor() {
@@ -118,7 +144,10 @@ set_slot_time() {
   picker_view hour
   picker_dial "${h12} o'clock" || echo "[$SC_NAME] WARN hour dial miss ($h12 o'clock)"
   picker_view minutes
-  picker_dial "${mm} minutes" || echo "[$SC_NAME] WARN minute dial miss ($mm minutes)"
+  # ux50: minute marks render as bare zero-padded numbers ('05'), no 'minutes'
+  # suffix — the old '05 minutes' needle always missed (runs/ux50/04-final2
+  # WARN minute dial miss -> saved :00). Exact-match the zero-padded pair.
+  picker_dial "$(printf '%02d' "$mm")" || picker_dial "$((10#$mm))" || echo "[$SC_NAME] WARN minute dial miss ($mm)"
   shot "alarm-time-dialed"
   echo "[$SC_NAME] picker now reads: $(picker_read)"
   picker_confirm
@@ -148,32 +177,35 @@ echo "arming dose time -> $TARGET (= $T12:$T_M $T12AM), waiting up to ${WAIT_SEC
 nav_meds
 PROBE=AlarmProbe
 if present "$PROBE"; then
-  # Open the probe med's OWN editor. The list repeats "Edit medication" once per
-  # row, so the tap must be scoped to the probe row's band, not the first hit.
-  ROW=$(row_rect_of "$PROBE")
-  if [ -n "$ROW" ]; then
-    tap_in_rect "Edit medication" $ROW 2>/dev/null || { tap_text "$PROBE" >/dev/null 2>&1; sleep 2; tap_text "Edit medication" 2>/dev/null; }
-  else
-    tap_text "$PROBE" >/dev/null 2>&1; sleep 2
-    scroll_to "Edit medication" 2>/dev/null || true
-    tap_text "Edit medication" >/dev/null 2>&1
-  fi
-  sleep 2.5
-  # the editor must be showing the probe: verify before dialing
-  if present "AlarmProbe"; then MODE=edit; else
+  # ux50 repair: Meds row -> DETAIL SHEET (SCHEDULE/PATTERN/...) -> 'Edit
+  # medication' button -> editor. The old chain scoped 'Edit medication' to the
+  # ROW (the pencil lives on the sheet, not the row), then trusted
+  # present AlarmProbe — true on the sheet too — so the 'editor' was the sheet
+  # and every slot dial no-oped (runs/ux50/04-final: slot label 12:45: no).
+  # Verified live: row tap -> sheet; sheet 'Edit medication' @ 414..667,1859.
+  tap_text "$PROBE" >/dev/null 2>&1; sleep 2
+  # ux50: two attempts — the sheet transition occasionally outruns the first
+  # verify (04-final2 wrong-editor). Re-open the row before retrying.
+  MODE=edit
+  for tries in 1 2; do
+    EB=$(tap_x "Edit medication")
+    [ -n "$EB" ] && { S shell input tap $EB >/dev/null 2>&1; sleep 2.5; }
+    present "Strength" && { MODE=edit; break; }
+    [ "$tries" = 1 ] && { S shell input keyevent 4 >/dev/null 2>&1; sleep 1
+      tap_text "$PROBE" >/dev/null 2>&1; sleep 2.5; }
+    MODE=edit-failed
+  done
+  if [ "$MODE" = edit ]; then :; else
     shot "alarm-wrong-editor-opened"
     close_sheet
-    ADD=$(find_add); [ -z "$ADD" ] && ADD="459 1900"
-    S shell input tap $ADD >/dev/null 2>&1; sleep 2.5
+    open_med_form
     fb=$(tap_x "Name *"); S shell input tap ${fb:-200 620} >/dev/null 2>&1; sleep 0.8
     S shell input text "$PROBE" >/dev/null 2>&1; sleep 1
     dismiss_ime; scroll_to "1 time, daily" && tap_text "1 time, daily" >/dev/null 2>&1
     MODE=edit-fallback
   fi
 else
-  ADD=$(find_add); [ -z "$ADD" ] && ADD="459 1900"
-  S shell input tap $ADD >/dev/null 2>&1; sleep 2.5
-  present "New medication" || shot "alarm-probe-form-did-not-open"
+  open_med_form
   fb=$(tap_x "Name *"); S shell input tap ${fb:-200 620} >/dev/null 2>&1; sleep 0.8
   S shell input text "$PROBE" >/dev/null 2>&1; sleep 1
   dismiss_ime
@@ -207,6 +239,26 @@ for i in $(seq 1 $POLL); do
   if S shell dumpsys activity activities 2>/dev/null | grep -q "AlarmActivity"; then FIRED=yes; break; fi
   dump
   if grep -qiE "YOUR DOSE IS|TIME TO TAKE|RINGING|STILL WAITING" "$SC_DIR/ui-latest.xml"; then FIRED=yes; break; fi
+  # ux50 repair: with screen ON, Android 14 does NOT auto-launch the FSI activity
+  # (stock; the activity raise is the screen-OFF path proven in 11-fsi-retest).
+  # The ring still happens — pillo_alarms_v2 category=alarm notification with
+  # sound, verified firing 12:10:00 in runs/ux50 (04-retry2 false-negative).
+  # Recognition + surface: a FRESH (<=90s) pillo alarm notification counts as
+  # FIRED (stale records from prior runs linger — id=1 is ongoing), and we open
+  # the poster by tapping it so the verb checks below still run on the activity.
+  NW=$(S shell dumpsys notification --noredact 2>/dev/null | grep -A20 'pkg=com.hefner.pillo' | grep -o 'when=[0-9]*' | head -1 | cut -d= -f2)
+  NOW=$(date +%s)
+  if [ -n "$NW" ] && [ $((NOW - NW / 1000)) -le 90 ] && [ $((NOW - NW / 1000)) -ge -5 ]; then
+    FIRED=yes; RING_MODE=notification
+    S shell cmd statusbar expand-notifications >/dev/null 2>&1; sleep 1.5
+    dump
+    NC=$(python3 "$HERE/lib/find_exact.py" "$SC_DIR/ui-latest.xml" "Medication time" 2>/dev/null)
+    [ -z "$NC" ] && NC=$(python3 "$HERE/lib/find_node.py" "$SC_DIR/ui-latest.xml" "Medication time" 2>/dev/null)
+    if [ -n "$NC" ]; then S shell input tap $NC >/dev/null 2>&1; sleep 2.5; fi
+    S shell input keyevent 111 >/dev/null 2>&1  # close shade if still open
+    sleep 1
+    break
+  fi
   [ $((i % 12)) -eq 0 ] && echo "  ...waiting for ring (${i}x5s); focus=$(pkg_of)"
 done
 
