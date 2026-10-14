@@ -17,8 +17,8 @@ android {
         // configuration (testDebugUnitTest) is untouched.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 35
-        versionCode = 48
-        versionName = "1.47.0-ux43"
+        versionCode = 49
+        versionName = "1.48.0-ux44"
     }
 
     buildTypes {
