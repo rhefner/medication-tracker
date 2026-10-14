@@ -210,6 +210,17 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
             // ux34 H1 (vs play-03): first panel gets the eyebrow + hairline divider; the
 // old Medication wall split into Details (<=4 fields) + Appearance.
             SectionCard("Details", eyebrow = true) {
+                // ux55/DC-06 (delight, runs/ux55): the editor's first screen gave no
+                // hint that a schedule is required — a user could fill Details, hit
+                // enabled-Save, and land back on a dashboard that asks again. The
+                // signpost lives where the typing happens; Save already validates.
+                if (medId == 0L) {
+                    Text(
+                        "Reminders come from the schedule — set it in “Set schedule” below before saving.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 OutlinedTextField(
                     value = form.name,
                     onValueChange = { v -> vm.update { it.copy(name = v) } },
