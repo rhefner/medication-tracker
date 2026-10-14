@@ -946,7 +946,11 @@ private fun DoseRow(
             // chip dims to .6 alpha (luminance/alpha-safe tint handled inside).
             val done = dose.status == DoseUiStatus.TAKEN || dose.status == DoseUiStatus.LATE
             MedIconChip(dose.med.iconKey, dose.med.colorArgb, dimmed = done)
-            Column(modifier = Modifier.weight(1f, fill = false)) {
+            // ux48: fill=true — with fill=false the column wrapped to its narrowest
+            // child and the strength/amount meta crushed to a ~3px sliver (the
+            // "artifact after 8:00 AM" in runs/ux46+47 vision passes); the row has
+            // the space, the content should claim it.
+            Column(modifier = Modifier.weight(1f)) {
                 // ux39 issue 2 (3): play-07's row is icon + name + ONE short meta. The
                 // name keeps two lines (a med called "Metformin HCl ER" is real), but
                 // the type now scales with the device, so the two-line case that the
@@ -963,16 +967,21 @@ private fun DoseRow(
                 // CalendarScreen already does it, so the meta line stays one short
                 // string. `· Back-dated` as prose inside a Box that has a min and no
                 // max is where honesty becomes ellipsis; the chip is the same fact.
+                // ux48: time and strength/amount are ONE text — as two siblings the
+                // second crushed to a ~3px sliver at this width (the "artifact after
+                // 8:00 AM" in the ux46/47 vision passes); one ellipsizing unit, the
+                // badges still follow.
                 val sub = listOf(
                     dose.med.strength.takeIf { it.isNotBlank() },
                     dose.med.amount.takeIf { it.isNotBlank() },
                 ).filterNotNull().joinToString(" · ").ifBlank { null }
+                val metaLine = listOfNotNull(time, sub).joinToString(" · ")
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        time,
+                        metaLine,
                         style = MaterialTheme.typography.bodySmall,
                         fontSize = pilloRowValue(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -981,16 +990,6 @@ private fun DoseRow(
                     )
                     if (dose.backfilled) {
                         StatusBadge(StatusVariant.BackDated)
-                    }
-                    if (sub != null) {
-                        Text(
-                            sub,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontSize = pilloRowMeta(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                     // ux39 issue 1: the poster's rows say so. One short meta, same
                     // chip-first vocabulary the rest of the fix asks for.
@@ -1056,7 +1055,14 @@ private fun DoseRow(
                     StatusBadge("$stockLeft left", MaterialTheme.colorScheme.error)
                 }
                 IconButton(onClick = onOpen, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.Edit, contentDescription = "Edit medication")
+                    // ux47 (vision, runs/ux46/00-home.png): the edit pencil reads as
+                    // heavy black against the blue action language — same quiet-
+                    // affordance treatment as the row's chevron (onSurfaceVariant).
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = "Edit medication",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
