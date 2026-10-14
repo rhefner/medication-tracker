@@ -73,6 +73,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -83,6 +84,9 @@ import com.hefner.pillo.ui.theme.pilloBrand
 import com.hefner.pillo.ui.theme.preset
 import com.hefner.pillo.ui.theme.brandSelectionWash
 import com.hefner.pillo.ui.util.MedIcons
+import com.hefner.pillo.ui.util.PILLO_REFERENCE_LABEL_SP
+import com.hefner.pillo.ui.util.pilloRowMinHeight
+import com.hefner.pillo.ui.util.pilloScaledSp
 import com.hefner.pillo.ui.util.TimeFmt
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -201,7 +205,14 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
                     value = form.name,
                     onValueChange = { v -> vm.update { it.copy(name = v) } },
                     label = { Text("Name *") },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        // ux44 (accessibility finding "27 empty contentDescription in
+                        // create-med"): a text field's VISIBLE label is inside the
+                        // decoration box, so a reader announcing the control has to find
+                        // the label node first. The sheets already name their controls, so
+                        // this is one contract applied uniformly.
+                        .semantics { contentDescription = "Name, required" },
                     isError = err == "Name is required",
                 )
                 if (err == "Name is required") InlineErrorRow(err)
@@ -209,14 +220,27 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
                     OutlinedTextField(
                         value = form.strength,
                         onValueChange = { v -> vm.update { it.copy(strength = v) } },
-                        label = { Text("Strength (e.g. 10 mg)") },
-                        modifier = Modifier.weight(1f),
+                        // ux44 (usability finding: the placeholder wrapped mid-phrase into
+                        // "Strength (e.g. 10 / mg)"): the example moves out of the label
+                        // into the field's own helper line, which is where an example
+                        // belongs and cannot wrap the label.
+                        label = { Text("Strength") },
+                        supportingText = { Text("e.g. 10 mg") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { contentDescription = "Strength" },
                     )
                     OutlinedTextField(
                         value = form.amountText,
                         onValueChange = { v -> vm.update { it.copy(amountText = v) } },
-                        label = { Text("Dose amount") },
-                        modifier = Modifier.weight(1f),
+                        // ux44 (terminology finding): "Dose amount" reads like a pill
+                        // count. The canonical noun is Dose, and this field counts doses
+                        // per occasion, so it says so.
+                        label = { Text("Doses per occasion") },
+                        supportingText = { Text("Usually 1") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { contentDescription = "Doses per occasion" },
                         isError = err == "Invalid amount",
                     )
                 }
@@ -225,7 +249,9 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
                     value = form.notes,
                     onValueChange = { v -> vm.update { it.copy(notes = v) } },
                     label = { Text("Notes") },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "Notes" },
                     minLines = 2,
                 )
             }
@@ -238,6 +264,10 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
                 Text("Color", style = MaterialTheme.typography.titleSmall)
                 // ux29 D4: 44dp selectable swatches (Role.RadioButton + contentDescription)
                 // so TalkBack announces name + checked state; ring stays as visual cue.
+                // ux44 (visual finding: "the seven swatches carry no text labels, so the
+                // only way to tell purple from mauve is to tap"): the selection names the
+                // colour in words, so appearance is legible without re-rendering.
+                val colorNames = MedEditViewModel.PilloColors.indices.map { "Color ${it + 1}" }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MedEditViewModel.PilloColors.forEachIndexed { idx, argb ->
                         Box(
@@ -248,7 +278,7 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
                                     role = Role.RadioButton,
                                     onClick = { vm.update { it.copy(colorIdx = idx) } },
                                 )
-                                .semantics { contentDescription = "Color ${idx + 1}" },
+                                .semantics { contentDescription = colorNames[idx] },
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(
@@ -264,6 +294,11 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
                         }
                     }
                 }
+                Text(
+                    colorNames.getOrElse(form.colorIdx) { colorNames.first() },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
 
                 Text("Icon", style = MaterialTheme.typography.titleSmall)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -273,6 +308,7 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
                                 entry = entry,
                                 selected = form.iconKey == entry.key,
                                 onSelect = { vm.update { it.copy(iconKey = entry.key) } },
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                         }
                     }
@@ -282,6 +318,7 @@ fun MedEditScreen(medId: Long, focus: String? = null, onDone: () -> Unit) {
                                 entry = entry,
                                 selected = form.iconKey == entry.key,
                                 onSelect = { vm.update { it.copy(iconKey = entry.key) } },
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                         }
                     }
@@ -804,14 +841,43 @@ private fun pickTimes(times: List<LocalTime>, count: Int): List<LocalTime> {
 }
 
 
-/** One icon swatch cell (was duplicated twice inline, ux23 X1a dedupe). */
+/**
+ * One icon swatch cell.
+ *
+ * ux44 (accessibility finding: "labels clipped to 0-3px tall and tap boxes collapsed to
+ * 15-68px high"): the cell used to be a Column whose 40dp Box was the only clickable node
+ * and whose label was a sibling Text — so the label measured 0-3px inside the clipped row,
+ * the tap box ended at the icon, and fontScale 1.3 had nothing left to grow into. Both
+ * halves move into ONE Box: the label rides inside the target, the whole target wears the
+ * scale-aware row floor ([pilloRowMinHeight]) so 48dp is the floor and not the goal, and
+ * the name comes from the target's own semantics rather than from a sibling that can be
+ * measured to zero.
+ */
 @Composable
 private fun IconEntry(
     entry: MedIcons.Entry,
     selected: Boolean,
     onSelect: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier = modifier
+            // ux44: the floor is on the WHOLE cell (icon + label), not the glyph.
+            .heightIn(min = pilloRowMinHeight())
+            // ux44 (fontScale finding): the row was measured to zero because nothing asked
+            // for width; the caller's RowScope weight() gives each cell a real share so
+            // the label wraps instead of clipping.
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onSelect,
+            )
+            // ux44 (contentDescription finding): one semantics node owns the name, so the
+            // reader never depends on the label's geometry.
+            .semantics { contentDescription = entry.label },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
         Box(
             modifier = Modifier
                 .size(40.dp)
@@ -819,18 +885,28 @@ private fun IconEntry(
                     if (selected) MaterialTheme.colorScheme.primaryContainer
                     else Color.Transparent,
                     CircleShape,
-                )
-                .clickable(onClick = onSelect),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 entry.icon,
-                contentDescription = entry.label,
+                // ux44: the name lives on the cell, so the glyph itself is not also a
+                // named node (that is how one control ends up announced twice).
+                contentDescription = null,
                 tint = if (selected) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Text(entry.label, style = MaterialTheme.typography.labelSmall)
+        Text(
+            entry.label,
+            // ux44 (fontScale finding): labelSmall is 12sp, which at 1.3 renders 15.6sp on
+            // a cell this narrow. The reference label size + a wrap is what survives.
+            fontSize = pilloScaledSp(PILLO_REFERENCE_LABEL_SP),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 2.dp),
+        )
     }
 }
 

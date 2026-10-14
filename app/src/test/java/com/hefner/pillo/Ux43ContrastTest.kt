@@ -100,6 +100,51 @@ class Ux43ContrastTest {
         )
     }
 
+    @Test
+    fun `the yellow emphasis value clears AA on the canvas it inks - both schemes`() {
+        // ux44 (accessibility finding: yellowOnSurface 3.18:1 light / muted ink 2.85:1).
+        // ux36 issue 1 made `yellowOnSurface` the app's one yellow-for-VALUES-on-a-surface
+        // rung and stated the bar it had to clear; nobody measured it. The claim is only
+        // true per scheme if the rung is checked per scheme, against the canvas that
+        // scheme actually paints (ux36 issue 1: dark's canvas is brand navy, light's is
+        // the near-white scheme background).
+        //
+        // What the finding's dark half is really about, measured here rather than
+        // assumed: dark's poster ramp CLIMBS to 0xFF556ED6, so both white and dark's pale
+        // poster yellow read ~2.85:1 on that one stop. That is why `yellowOnSurface`
+        // resolves to a legible value-ink in dark (the two-rung rule blueOnSurface already
+        // ships, ux37 issue 1) instead of the poster yellow.
+        for (brand in listOf(LightBrand, DarkBrand)) {
+            val who = if (brand.isDark) "dark" else "light"
+            val canvas = if (brand.isDark) brand.deepNavy else LightCanvas
+            assertTrue("$who yellowOnSurface vs its canvas", contrastRatio(brand.yellowOnSurface, canvas) >= AA)
+        }
+        assertTrue(
+            "light's yellow value stays a value-ink, never the poster's pale yellow",
+            contrastRatio(LightBrand.yellowOnSurface, LightCanvas) >
+                contrastRatio(LightBrand.yellow, LightCanvas),
+        )
+    }
+
+    @Test
+    fun `the poster's muted ink is brand-owned so the light scheme cannot fall back to white`() {
+        // ux44 (accessibility finding: poster muted ink 2.85:1). ux43 fixed this by
+        // rewriting one global value and leaving the caller's `Color.White` fallback
+        // untouched — a fix that could not be re-broken, but also could not be re-checked
+        // per scheme. The rung now rides each brand instance, so a light poster reading
+        // the brand gets the same ink the test measures.
+        for (brand in listOf(LightBrand, DarkBrand)) {
+            val who = if (brand.isDark) "dark" else "light"
+            val (top, bottom) = pair(brand, brand.posterMutedInk)
+            assertTrue("$who muted ink vs top stop $top", top >= AA)
+            assertTrue("$who muted ink vs bottom stop $bottom", bottom >= AA)
+            assertTrue(
+                "$who muted ink is a distinct rung, not the same object as the accent",
+                brand.posterMutedInk != brand.yellow,
+            )
+        }
+    }
+
     private fun pair(brand: PilloBrand, ink: Color): Pair<Double, Double> =
         contrastRatio(brand.posterRampTop, ink) to contrastRatio(brand.posterRampBottom, ink)
 }

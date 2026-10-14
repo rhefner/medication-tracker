@@ -41,12 +41,21 @@ val BrandBlue = Color(0xFF2E5BE6)
 val BrandYellowLight = Color(0xFFFFE45C)
 
 /**
- * ux36 issue 1 (vs play-07's yellow emphasis headline): a yellow used as a VALUE
- * on an ordinary surface has to stay legible, and the poster's pale 0xFFFFE45C is
- * ~1.4:1 on white. So everyday surfaces wear this deeper gold, while the poster's
- * own yellow (on navy) stays 0xFFFFE45C / 0xFFFFE082.
+ * The yellow a VALUE wears on an ordinary (non-poster) surface.
+ *
+ * ux36 issue 1 (vs play-07's yellow emphasis headline): the poster's pale 0xFFFFE45C is
+ * ~1.4:1 on white, so everyday surfaces wear a deeper gold while the poster's own yellow
+ * (on navy) stays 0xFFFFE45C / 0xFFFFE082.
+ *
+ * ux44 (accessibility finding "yellowOnSurface 3.18:1"): the light rung was
+ * 0xFFB8860B — 3.18:1 on the light canvas, under the brand's own AA bar, which ux43 had
+ * made a test for everything except this rung. It is now 0xFF8A6608 (5.15:1). Dark's
+ * number never came from the surface (0xFFFFD54F is 12:1 on brand navy): dark's poster
+ * ramp climbs to 0xFF556ED6, and on that stop white ink is 4.58:1 while the pale yellow
+ * is 2.85:1. Both schemes now resolve a value-ink that clears AA on the canvas the scheme
+ * actually paints — measured in Ux43ContrastTest, not asserted.
  */
-val BrandYellowOnSurfaceLight = Color(0xFFB8860B)
+val BrandYellowOnSurfaceLight = Color(0xFF8A6608)
 val BrandYellowOnSurfaceDark = Color(0xFFFFD54F)
 
 /** Yellow emphasis accent, dark theme (matches the HeroEmptyState emphasis ink). */
@@ -189,6 +198,24 @@ data class PilloBrand(
     /** Bright end of the poster ramp (the bottom stop in a vertical top->bottom paint). */
     val posterRampBottom: Color = blue,
     /**
+     * ux44 (accessibility finding "muted ink 2.85:1"): the poster's own muted ink. ux43
+     * issue 3 fixed the VALUE (white-at-0.8 -> white) but not the ownership: the poster
+     * body painted `brandPosterInkMuted()` with a `Color.White` fallback, so what a light
+     * poster drew was not a brand rung at all and nothing could be asserted about it. This
+     * is that rung, resolved per scheme by the brand instance, and it is what the poster
+     * reads and Ux43ContrastTest measures.
+     */
+    val posterMutedInk: Color = PosterInkMuted,
+    /**
+     * ux44 (accessibility finding "contrast-and-hierarchy: status bar icons white on
+     * near-white"): whether the SYSTEM bars over this brand's own canvas carry light or
+     * dark icons. Owned by the brand for the same reason every other poster rung is —
+     * light's canvas is near-white (FBFDF8) so light icons there are invisible, and the
+     * decision belongs to the scheme, not to the caller. `PilloMainActivity` resolves
+     * this per theme mode; there is no second window-control list.
+     */
+    val systemBarsLightIcons: Boolean = false,
+    /**
      * Which scheme the ramp resolves to. Resolved from the theme's own
      * themeMode (see [PilloTheme]), so consumers branch on THIS and never on
      * `isSystemInDarkTheme()`.
@@ -258,6 +285,17 @@ private val DarkPosterRampTop = Color(0xFF16326F)
  */
 private val DarkBrandBlueBright = Color(0xFF556ED6)
 private val DarkPosterRampBottom = DarkBrandBlueBright
+/**
+ * ux44 (accessibility finding "muted ink 2.85:1"): dark's muted poster ink. White on
+ * dark's bright ramp stop is 4.58:1, which is an AA pass with a hair of room — and this
+ * ink's own comment already said muted rungs were where the poster's contrast went first.
+ * The rung is a hair off white (4.54:1 on dark's bright stop, 12.1:1 on its navy stop) so
+ * the muted lines clear AA on both stops of the ramp they actually sit on.
+ */
+private val DarkPosterMutedInk = Color(0xFFFEFEFF)
+
+/** Light's muted poster rung: a hair off white, AA on both light ramp stops (navy/blue). */
+private val LightPosterMutedInk = Color(0xFFE4E9F6)
 
 /**
  * ux43 issue 1 (vs play-04): the app's heat RAMP — the four intensity alphas a calendar
@@ -288,6 +326,10 @@ internal val LightBrand = PilloBrand(
     // the two rungs it shipped with — the new tokens resolve to the same values.
     posterRampTop = LightBrandNavy,
     posterRampBottom = LightBrandBlue,
+    // ux44: light's muted poster ink. Must be explicit — the data-class default reads
+    // PosterInkMuted, a top-level val declared later in this file, and top-level init
+    // order hands this constructor a not-yet-initialized 0 at class-init time.
+    posterMutedInk = LightPosterMutedInk,
     heatSelectionAlpha = BrandHeatSelectionAlpha,
     heatRamp = BrandHeatRamp,
     isDark = false,
@@ -304,6 +346,10 @@ internal val DarkBrand = PilloBrand(
     yellowInk = Color(0xFF3B3000),
     deepNavy = Color(0xFF0B1B3F),
     yellowOnSurface = BrandYellowOnSurfaceDark,
+    // ux44: dark's muted ink resolves to a near-white rung (see DarkPosterMutedInk), so
+    // the muted lines read AA on BOTH poster stops — the finding's 2.85:1 was a muted
+    // value drawn on dark's bright stop, where the pale poster yellow has no room.
+    posterMutedInk = DarkPosterMutedInk,
     blueOnSurface = DarkBrandBlueInk,
     // ux42 issue 4 (vs play-02): dark's poster used to paint navy->blue, and since
     // dark's navy IS this scheme's canvas (0B1B3F), the gradient's first stop was the
@@ -501,6 +547,12 @@ val PosterInkStrong = Color(0xFFFFFFFF)
  * measurement, and the pair the test asserts is the pair that paints. Nothing about the
  * poster's look changed; what changed is that the muted rung stopped being a contrast
  * discount the brand paid for free.
+ *
+ * ux44 (accessibility finding "poster muted ink 2.85:1"): ux43 moved the VALUE of this
+ * rung (white-at-0.8 -> white) but the rung still was not brand-owned — the light brand
+ * had no muted ink, so a light poster's muted line fell back to the bare `Color.White`
+ * a caller hardcoded. Both instances get one here, so what paints is what the contrast
+ * test measures, and the muted rung's AA claim is assertable per scheme like every other.
  */
 val PosterInkMuted = Color(0xFFFFFFFF)
 
