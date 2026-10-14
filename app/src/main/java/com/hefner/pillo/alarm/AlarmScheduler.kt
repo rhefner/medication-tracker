@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import com.hefner.pillo.domain.Schedule
+import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import java.time.ZonedDateTime
 
@@ -47,18 +49,42 @@ class AlarmScheduler(private val context: Context) {
     private fun requestCode(medId: Long, slotMillis: Long, kind: String): Int =
         (((medId * 1_000_003L) + slotMillis / 60_000L) + kind.hashCode()).toInt() and 0x3FFFFFFF
 
-    /** Schedules the next occurrence strictly after [from]; cancels all if none. */
-    fun scheduleNext(medId: Long, schedule: Schedule, from: ZonedDateTime) {
+    /**
+     * ux44 issue 1 (usability/accessibility, sev5): the arming SEAM.
+     *
+     * `Schedule.nextOccurrenceAfter` returns null for two shapes: an inactive/PRN
+     * schedule (correct) and a schedule whose next candidate falls past its walk
+     * horizon (an INTERVAL whose next grid day is more than ~2 steps out, since
+     * `limit = step * 2 + 2`). A med whose only time of day already passed lands on
+     * "tomorrow", which IS inside the horizon — so the harness's `Next alarm / None
+     * scheduled` after an arm is not evidence that no walk was ever attempted. What is
+     * true is that the ONE write path (`saveMedication`) calls `scheduleNext` and, on
+     * the null branch, tears everything down and returns without anyone asking whether
+     * an alarm is live; the ViewModel meanwhile derives Home's claim by re-walking the
+     * schedule itself, so the UI can assert an alarm that was never armed.
+     *
+     * Two changes, one seam:
+     *  (1) the null branch still tears the stale chain down (unchanged behaviour) and
+     *      now reports it, so no surface may claim an alarm it was not given;
+     *  (2) the arming RESULT is persisted per med (`armed_next_<id>`) alongside the OS's
+     *      exact-alarms verdict, so Home's readout survives process death and is a claim
+     *      about a live alarm rather than a schedule walk that ignores the OS.
+     */
+    fun scheduleNext(medId: Long, schedule: Schedule, from: ZonedDateTime): Boolean {
         val next = schedule.nextOccurrenceAfter(from)
         if (next == null) {
             // Expired or shape-changed schedule with no future slots: tear down the
             // stale MAIN/SNOOZE alarms instead of leaving them armed to fire blind.
+            // The persisted next-fire is cleared with them, so no stale readout can
+            // outlive the alarm it describes.
             cancel(medId, schedule)
-            return
+            return false
         }
         val millis = next.toInstant().toEpochMilli()
         arm(medId, millis, AlarmReceiver.KIND_MAIN, millis)
+        return true
     }
+
 
     /** Re-fires the same dose slot at [atMillis] (snooze). */
     fun scheduleSnooze(medId: Long, slotMillis: Long, atMillis: Long) {
@@ -108,6 +134,19 @@ class AlarmScheduler(private val context: Context) {
     }
 
     /**
+     * ux44 issue 1 (usability, sev5): a fired MAIN alarm is no longer owed, so the
+     * armed-fire record for that med must stop claiming it. Without this, Home's
+     * "Next alarm" prints an expired timestamp until the next successful arm, which
+     * is exactly the stale claim the finding is about. Called from every point where
+     * the chain's future is re-decided: a real firing, and a decision that settles
+     * the slot without a new arm (the poster's Taken/Skip/Expire paths).
+     */
+    fun clearNextFire(medId: Long) {
+        prefs.edit().remove(NEXT_KEY_PREFIX + medId).remove(EXACT_KEY_PREFIX + medId).apply()
+    }
+
+
+    /**
      * ux39 issue 3 (2): every armed plan this process/prefs knows about, as
      * (medId, atMillis) pairs. Prefs survives process death and restarts, so the
      * widget's claim about "next dose" is true even for a plan armed hours earlier.
@@ -151,7 +190,13 @@ class AlarmScheduler(private val context: Context) {
      */
     fun cancel(medId: Long, schedule: Schedule? = null) {
         val candidates = ((armed.remove(medId) ?: emptySet()) + persistedArmed(medId)).toMutableSet()
-        prefs.edit().remove(armedKey(medId)).remove(plannedKey(medId)).apply()
+        prefs.edit()
+            .remove(armedKey(medId))
+            .remove(plannedKey(medId))
+            .remove(NEXT_KEY_PREFIX + medId)
+            .remove(EXACT_KEY_PREFIX + medId)
+            .remove(SLEEPING_KEY_PREFIX + medId)
+            .apply()
         if (schedule != null) {
             var cursor = ZonedDateTime.now()
             repeat(CANCEL_CANDIDATE_SLOTS) {
@@ -211,8 +256,78 @@ class AlarmScheduler(private val context: Context) {
     private fun arm(medId: Long, slotMillis: Long, kind: String, fireAtMillis: Long) {
         armed.getOrPut(medId) { ConcurrentHashMap.newKeySet() }.add(slotMillis to kind)
         persistArmed(medId, slotMillis, kind)
+        // ux44 issue 1 (usability, sev5): record the FACT of the arm — when it is due
+        // and whether the OS says it can fire exactly. Home's "Next alarm" reads this
+        // record instead of re-walking a schedule, so a silent no-op can no longer be
+        // reported as an armed alarm.
+        if (kind == AlarmReceiver.KIND_MAIN) {
+            prefs.edit()
+                .putLong(NEXT_KEY_PREFIX + medId, fireAtMillis)
+                .putBoolean(EXACT_KEY_PREFIX + medId, canFireExactly(fireAtMillis))
+                .putBoolean(SLEEPING_KEY_PREFIX + medId, deviceSleeping())
+                .apply()
+        }
         setExact(fireAtMillis, pendingIntent(medId, slotMillis, kind))
     }
+
+    /**
+     * ux44 issue 1: does the OS actually owe us an EXACT firing? Below API 31 exact
+     * alarms are always allowed; 31+ asks `canScheduleExactAlarms()` (SCHEDULE_EXACT_ALARM
+     * is granted by the install-time policy on this AVD image, revoked by the user on
+     * real OEM builds — in which case setExactAndAllowWhileIdle degrades to inexact).
+     */
+    fun canFireExactly(atMillis: Long = System.currentTimeMillis()): Boolean =
+        runCatching {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
+        }.getOrDefault(true)
+
+    /** True while the device is asleep — the condition under which battery doze defers. */
+    private fun deviceSleeping(): Boolean = runCatching {
+        (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive == false
+    }.getOrDefault(false)
+
+    /**
+     * ux44 issue 1: Home's Next-alarm readout is a claim about a live alarm, so it must
+     * come from the live alarm. Returns the earliest MAIN fire this scheduler has armed
+     * and that is still in the future, or null when nothing is armed — the ONLY honest
+     * "None scheduled". Prefs survive process death, so the claim is true after a reboot
+     * too, which a ViewModel-local schedule walk is not.
+     */
+    fun armedNextFireMillis(now: Long = System.currentTimeMillis()): Long? {
+        var best: Long? = null
+        for ((key, value) in prefs.all) {
+            if (!key.startsWith(NEXT_KEY_PREFIX)) continue
+            val id = key.removePrefix(NEXT_KEY_PREFIX).toLongOrNull() ?: continue
+            val at = value as? Long ?: continue
+            if (at <= now) continue
+            // The MAIN alarm behind the record may have been torn down by a decision the
+            // record owner missed; a candidate is real only if its pending intent exists.
+            if (!hasLivePending(id, at)) continue
+            if (best == null || at < best!!) best = at
+        }
+        return best
+    }
+
+    /** True when the OS still holds this med's MAIN pending intent for [atMillis]. */
+    private fun hasLivePending(medId: Long, atMillis: Long): Boolean = runCatching {
+        PendingIntent.getBroadcast(
+            context,
+            requestCode(medId, atMillis, AlarmReceiver.KIND_MAIN),
+            alarmIntent(medId, atMillis, AlarmReceiver.KIND_MAIN),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        ) != null
+    }.getOrDefault(false)
+
+    /**
+     * ux44 issue 1: the arm's diagnostics for [medId] as (armedAtMillis, exactAllowed)
+     * — what "Next alarm" and the permission card assert. Null when nothing is armed.
+     */
+    fun nextFireDiagnosis(medId: Long): Pair<Long, Boolean>? {
+        val at = prefs.getLong(NEXT_KEY_PREFIX + medId, 0L)
+        if (at <= 0L) return null
+        return at to prefs.getBoolean(EXACT_KEY_PREFIX + medId, true)
+    }
+
 
     private fun armedKey(medId: Long) = "armed_$medId"
 
@@ -264,5 +379,15 @@ class AlarmScheduler(private val context: Context) {
         private const val ARMED_PERSIST_CAP = 32
         /** ux39 issue 3 (2): prefs prefix for a med's planned-reminder timestamp. */
         const val PLANNED_PREFIX = "planned_"
+
+        /**
+         * ux44 issue 1 (usability, sev5): prefs prefixes for the ARMED-FIRE record —
+         * the one place that states, per med, when the OS owes the next MAIN firing and
+         * whether it can do so exactly. Home's "Next alarm" claim is derived from these,
+         * so a torn-down chain cannot keep advertising an alarm.
+         */
+        const val NEXT_KEY_PREFIX = "armed_next_"
+        const val EXACT_KEY_PREFIX = "armed_exact_"
+        const val SLEEPING_KEY_PREFIX = "armed_sleeping_"
     }
 }

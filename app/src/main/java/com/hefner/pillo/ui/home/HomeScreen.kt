@@ -67,6 +67,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import java.time.LocalDate
+import java.time.Duration
+import java.time.ZonedDateTime
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,7 +99,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hefner.pillo.domain.Medication
 import com.hefner.pillo.domain.ScheduleType
 import java.time.ZoneId
-import java.time.ZonedDateTime
 import com.hefner.pillo.ui.components.AddRow
 import com.hefner.pillo.ui.components.HeroEmptyState
 import com.hefner.pillo.ui.components.MedIconChip
@@ -1096,6 +1097,103 @@ private fun DoseRow(
 }
 
 /**
+ * ux44 issue 5 (usability, sev3): the next-dose countdown is a DERIVED label, not
+ * clock state — so it is computed from an integer minutes value, never from "now"
+ * inside composition. Keying the display string on `minsOf` (a whole-minute integer
+ * from the ViewModel's own clock) is what makes it stable: two reads of the same
+ * minute render byte-identical, so the row cannot re-render the same slot as 2h 46m
+ * and 2h 43m seconds apart. Absolute time leads; the countdown is the muted half.
+ *
+ * Pure and JVM-testable; the ViewModel's tick is what re-derives it.
+ */
+object DueCountdown {
+    /** Whole minutes from [now] to [slotMillis], floored (a partial minute is not a minute). */
+    fun minutesOf(slotMillis: Long, now: ZonedDateTime): Long {
+        val nowMillis = now.toInstant().toEpochMilli()
+        if (slotMillis <= nowMillis) return 0L
+        return Duration.between(now, now.plusNanos((slotMillis - nowMillis) * 1_000_000L)).toMinutes()
+    }
+
+    /** The one-line countdown, stated in whole minutes only. */
+    fun text(minutes: Long): String = when {
+        minutes <= 0L -> "Due now"
+        minutes < 60L -> "Due in ${minutes}m"
+        else -> "Due in ${minutes / 60}h ${minutes % 60}m"
+    }
+
+    /**
+     * "Lead with the absolute clock, demote the countdown" — play-07/01's rule for a
+     * moving number. Returns (headline, secondary); the secondary is null while nothing
+     * is armed, which is the only honest empty state.
+     */
+    fun lines(slotMillis: Long, now: ZonedDateTime, clock24h: Boolean): Pair<String, String?> {
+        val head = com.hefner.pillo.ui.util.TimeFmt.format(
+            java.time.Instant.ofEpochMilli(slotMillis).atZone(now.zone).toLocalTime(), clock24h,
+        )
+        val mins = minutesOf(slotMillis, now)
+        return head to if (mins <= 0L) null else text(mins)
+    }
+}
+
+/**
+ * ux44 issue 3 (usability, ranked #1 / sev 8.0): Home had TWO independently-guarded
+ * warning cards, and the "Alarms may be blocked" one re-appeared after the user had
+ * granted the exemption because its guard read the system state only at composition
+ * and its dismissal was a flag nothing re-checked. One card now, decided by ONE pure
+ * function over the live facts, worst condition wins, and it is gone the moment the
+ * condition it names is not true.
+ */
+enum class HomeAttention(val kind: Int) {
+    /** Nothing needs the user. No card. */
+    NONE(0),
+    /** The alarm chain is live but the OS may delay it (battery optimization). */
+    ALARM_BLOCKED(1),
+    /** Yesterday left unlogged slots that Home cannot log itself. */
+    UNLOGGED_YESTERDAY(2),
+}
+
+/** What the single attention card says, and the ONE action it offers. */
+data class HomeAttentionCard(
+    val headline: String,
+    val body: String,
+    val actionLabel: String?,
+    val kind: HomeAttention,
+)
+
+/**
+ * Pure attention decision — no Android types, so the ranking and the honesty rule are
+ * assertable in the unit suite instead of only on-device.
+ *
+ * Severity ranking (sev 8.0 is the alarm chain — a blocked alarm costs the user an
+ * un-reminded dose; a missed log is a bookkeeping gap they can close): ALARM_BLOCKED
+ * outranks UNLOGGED_YESTERDAY. A dismissed UNLOGGED_YESTERDAY is NOT remembered: the
+ * finding is a persistent nag, so dismissal must mean "stop interrupting me today",
+ * which is a per-day gate owned by the ViewModel, not a permanent mute of a real
+ * condition.
+ */
+fun homeAttentionCard(
+    alarmBlocked: Boolean,
+    missedYesterday: Int,
+    alarmBlockedDismissedToday: Boolean,
+    missedDismissedToday: Boolean,
+): HomeAttentionCard? = when {
+    alarmBlocked -> HomeAttentionCard(
+        headline = "Alarms may be delayed",
+        body = "Your medications are on schedule, but battery optimization can postpone " +
+            "the reminder. Tap allow to keep alarms on time.",
+        actionLabel = "Allow",
+        kind = HomeAttention.ALARM_BLOCKED,
+    )
+    missedYesterday > 0 && !missedDismissedToday -> HomeAttentionCard(
+        headline = "$missedYesterday from yesterday not logged",
+        body = "Pillo can log any of them for you, or leave them as-is and start fresh today.",
+        actionLabel = "See History",
+        kind = HomeAttention.UNLOGGED_YESTERDAY,
+    )
+    else -> null
+}
+
+/**
  * ux21 V2: pending (Take/Skip) and resolved (Undo + chip) layers overlap inside one
  * fixed-minWidth slot instead of sitting side-by-side, so the swap happens in place.
  * Kept as a standalone composable (no RowScope receiver) so the plain
@@ -1298,6 +1396,7 @@ private fun StatusChip(status: DoseUiStatus) {
         DoseUiStatus.UPCOMING -> "Upcoming" to MaterialTheme.colorScheme.onSurfaceVariant
         DoseUiStatus.DUE -> "Due" to brand.blueOnSurface
         DoseUiStatus.MISSED -> "Missed" to MaterialTheme.colorScheme.error
+        DoseUiStatus.EXPIRED -> "Expired" to MaterialTheme.colorScheme.error
         DoseUiStatus.TAKEN -> "Taken" to takenInk
         DoseUiStatus.LATE -> "Late" to MaterialTheme.colorScheme.error
         // ux21 V3b: distinct hues — Skipped reads desaturated instead of

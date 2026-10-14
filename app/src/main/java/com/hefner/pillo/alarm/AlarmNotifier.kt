@@ -1,13 +1,17 @@
 package com.hefner.pillo.alarm
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.RingtoneManager
 import android.net.Uri
+import android.os.Build
+import android.os.VibrationEffect
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.hefner.pillo.R
@@ -38,20 +42,7 @@ object AlarmNotifier {
     fun ensureChannels(context: Context) {
         val mgr = context.getSystemService(NotificationManager::class.java) ?: return
         if (mgr.notificationChannels?.any { it.id == CHANNEL_ID } != true) {
-            val alarm = NotificationChannel(
-                CHANNEL_ID,
-                "Medication alarms",
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply {
-                description = "Rings until a dose is taken, skipped or snoozed"
-                setSound(
-                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
-                    alarmAudioAttributes,
-                )
-                enableVibration(true)
-            }
-            mgr.createNotificationChannel(alarm)
+            mgr.createNotificationChannel(buildAlarmChannel(CHANNEL_ID, null))
         }
         if (mgr.notificationChannels?.any { it.id == REFILL_CHANNEL_ID } != true) {
             mgr.createNotificationChannel(
@@ -67,6 +58,33 @@ object AlarmNotifier {
     }
 
     private const val CUSTOM_CHANNEL_PREFIX = "pillo_alarms_custom_"
+
+    /**
+     * ux44 issue 4 (accessibility, high): ONE definition for every alarm channel, so
+     * the eager and lazy paths cannot drift. A channel with no `usage=ALARM` audio
+     * attributes is treated by the system as ordinary notification audio: it does not
+     * cross the media ringer / DND the way a real alarm does, and with no alarm-class
+     * sound there is nothing audible for a blind or off-device user when the poster
+     * itself is blocked (Android 14+ restricts `USE_FULL_SCREEN_INTENT`, so the poster
+     * is no longer guaranteed anywhere — the notification is the only guaranteed
+     * surface). Both the channel AND the notification therefore declare CATEGORY_ALARM.
+     */
+    private fun buildAlarmChannel(id: String, sound: Uri?): NotificationChannel =
+        NotificationChannel(id, "Medication alarms", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Rings until a dose is taken, skipped or snoozed"
+            setSound(
+                sound
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                alarmAudioAttributes,
+            )
+            enableVibration(true)
+            vibrationEffect = VibrationEffect.createWaveform(longArrayOf(0, 500, 800, 500), 0)
+            // Heads-up + bypasses do-not-disturb, exactly what a medication alarm needs.
+            setBypassDnd(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+
 
     private fun sha256Prefix(s: String): String =
         java.security.MessageDigest.getInstance("SHA-256")
@@ -102,22 +120,9 @@ object AlarmNotifier {
             ?.filter { it.id.startsWith(CUSTOM_CHANNEL_PREFIX) && it.id != id }
             ?.forEach { runCatching { mgr.deleteNotificationChannel(it.id) } }
         if (mgr.notificationChannels?.any { it.id == id } == true) return
-        val custom = soundUri?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
-        val channel = NotificationChannel(
-            id,
-            "Medication alarms",
-            NotificationManager.IMPORTANCE_HIGH,
-        ).apply {
-            description = "Rings until a dose is taken, skipped or snoozed"
-            setSound(
-                custom
-                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
-                alarmAudioAttributes,
-            )
-            enableVibration(true)
-        }
-        mgr.createNotificationChannel(channel)
+        mgr.createNotificationChannel(
+            buildAlarmChannel(id, soundUri?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }),
+        )
     }
 
     fun ensureRefillChannel(context: Context) {
@@ -170,16 +175,36 @@ object AlarmNotifier {
             .setContentText(dose.ifBlank { context.getString(R.string.notification_tap_action) })
             .setStyle(
                 NotificationCompat.BigTextStyle()
-                    .bigText(dose.ifBlank { context.getString(R.string.notification_tap_action) }),
+                    .bigText(dose.ifBlank { context.getString(R.string.notification_tap_action) }
+                        .let { "$it — take it, skip it, or snooze it" }),
             )
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            // ux44 issue 4 (accessibility, high): heads-up + an alarm-usage sound +
+            // vibration, so a user who is NOT in front of the phone (screen off, in a
+            // pocket, or using TalkBack) still gets an audible and visual ring even
+            // when the poster cannot be raised.
+            .setSound(
+                sound
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                AudioManager.STREAM_ALARM,
+            )
+            .setVibrate(longArrayOf(0, 500, 800, 500))
+            .setShowWhen(true)
+            // ux44 issue 1 (usability, sev5): Android 14+ no longer grants
+            // USE_FULL_SCREEN_INTENT by default for a non-system app, and the system
+            // silently DROPS the intent, so the poster alone can never be the ring
+            // surface. The notification keeps the full-screen intent as an accelerator
+            // and stands on its own when it is blocked.
+            .setFullScreenIntent(pi, true)
             // Not auto-cancel and ongoing: swiping the notification must not silently
             // kill the only re-fire path. It is dismissed via AlarmNotifier.cancel().
             .setAutoCancel(false)
             .setOngoing(true)
             .setContentIntent(pi)
-            .setFullScreenIntent(pi, true)
+
         if (sound != null) {
             // NOTE: on API 26+ the CHANNEL owns the sound; this per-notification
             // setSound is effectively ignored. The (per-sound) channel id above is

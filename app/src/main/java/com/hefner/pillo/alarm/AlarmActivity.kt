@@ -637,7 +637,17 @@ class AlarmActivity : ComponentActivity() {
                     // slot. Re-paint once the decision is fully committed.
                     com.hefner.pillo.ui.widget.refreshNextDoseWidgets(applicationContext)
                     if (snoozeMinutes == null) {
-                        container.scheduler.scheduleNext(medId, m.schedule, java.time.ZonedDateTime.now())
+                        // ux44 issue 1 (usability, sev5): the terminal decision settles
+                        // the FUTURE too, not only the plan. Before this the armed-fire
+                        // record survived every decision that armed nothing for
+                        // tomorrow, so Home kept printing "Next alarm / Due in ..." for
+                        // a chain the user had just ended.
+                        if (!container.scheduler.scheduleNext(
+                                medId, m.schedule, java.time.ZonedDateTime.now()
+                            )
+                        ) {
+                            container.scheduler.clearNextFire(medId)
+                        }
                     } else {
                         container.scheduler.scheduleSnooze(
                             medId, slotMillis,

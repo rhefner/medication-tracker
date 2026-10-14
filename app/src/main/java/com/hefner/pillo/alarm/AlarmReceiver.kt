@@ -151,9 +151,15 @@ class AlarmReceiver : BroadcastReceiver() {
 
         // Arm the chain FIRST: whatever happens while notifying, the next occurrence
         // is already armed (and the onReceive catch re-arms even if this throws).
-        container.scheduler.scheduleNext(medId, schedule, now)
+        val rearmed = container.scheduler.scheduleNext(medId, schedule, now)
         if (fresh && !handled) {
             AlarmNotifier.show(context, entity, slot, snoozed = false, soundUri = soundUri)
+        } else if (!rearmed) {
+            // ux44 issue 1 (usability, sev5): a stale or already-decided firing with
+            // nothing behind it for tomorrow. Home must not keep advertising the slot
+            // that just fired, so the armed-fire record goes away instead of ageing
+            // into a permanent "Due in ..." that never resolves.
+            container.scheduler.clearNextFire(medId)
         }
     }
 

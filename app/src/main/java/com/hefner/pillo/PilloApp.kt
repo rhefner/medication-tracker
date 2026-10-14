@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import java.time.ZonedDateTime
 
-class AppContainer(context: Context) {
+class AppContainer(private val context: Context) {
 
     /**
      * Scope-wide crash containment: a failed coroutine logs instead of killing the
@@ -44,6 +44,19 @@ class AppContainer(context: Context) {
     val scheduler: AlarmScheduler = AlarmScheduler(context)
 
     val repository: Repository = Repository(db, context, scheduler, scope, settings)
+
+    /**
+     * ux44 issue 3 (usability, ranked #1 / sev 8.0): the app-wide alarm-health read.
+     * Home's single attention card used to read battery optimization once per
+     * composition via `remember { }`, so the card's own guard could not be tested,
+     * re-read, or shared with the same fact on other surfaces. The condition lives here
+     * so one owner answers "can the OS delay my alarm right now" for every surface.
+     */
+    val alarmBlockedByBattery: Boolean
+        get() = runCatching {
+            (context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)
+                ?.isIgnoringBatteryOptimizations(context.packageName) == false
+        }.getOrDefault(false)
 
     /**
      * Sequential, not concurrent: the catch-up pass must NOT start until

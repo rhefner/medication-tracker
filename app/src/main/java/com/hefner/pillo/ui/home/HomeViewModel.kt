@@ -30,7 +30,14 @@ import java.time.ZonedDateTime
  * something else. play-07's row states the fact in its one meta line, so the rung
  * exists here and `statusFor` says it instead of laundering it.
  */
-enum class DoseUiStatus { UPCOMING, DUE, MISSED, TAKEN, LATE, SKIPPED, SNOOZED }
+enum class DoseUiStatus {
+    /**
+     * ux44 issue 2 (usability, sev5): EXPIRED is the alarm's 30-minute cap, written by
+     * AlarmActivity when nobody answered the dose. It is a reminder event, not the
+     * user's Skip decision, so it gets its own name instead of borrowing SKIPPED's.
+     */
+    UPCOMING, DUE, MISSED, TAKEN, LATE, SKIPPED, SNOOZED, EXPIRED,
+}
 
 data class DoseItem(
     val med: Medication,
@@ -63,6 +70,16 @@ data class HomeState(
     val welcomeDismissed: Boolean = false,
     /** ux31 F1b: True once the user dismissed the battery-optimization warning banner. */
     val batteryOptDismissed: Boolean = false,
+    /**
+     * ux44 issue 3 (usability, ranked #1 / sev 8.0): the live alarm-health fact behind
+     * Home's ONE attention card. Carried in state so the card's guard is the same value
+     * the ViewModel asserted, not a second system read inside the composable.
+     */
+    val alarmBlocked: Boolean = false,
+    /** ux44 issue 3: the alarm card is dismissed for today. */
+    val alarmBlockedDismissedToday: Boolean = false,
+    /** ux44 issue 3: the "not logged from yesterday" card is dismissed for today. */
+    val missedDismissedToday: Boolean = false,
     /** ux33 F1: count of yesterday's unlogged (missed) slots, for the banner. */
     val missedYesterday: Int = 0,
     /**
@@ -94,6 +111,16 @@ data class HomeState(
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     private val container = requireNotNull(PilloApp.get()).container
+
+    /**
+     * ux44 issue 3: the two per-day dismissal keys — one per condition, one card. A
+     * companion rather than a property so `dismissPrefs` initialization order is not
+     * observable from the call sites.
+     */
+    private companion object {
+        const val KEY_ALARM_DISMISS = "alarm_blocked"
+        const val KEY_MISSED_DISMISS = "missed_yesterday"
+    }
 
     private val tick = kotlinx.coroutines.flow.MutableStateFlow(0)
 
@@ -162,7 +189,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             container.settings.flow,
             tick,
         ) { meds, logs, settings, _ ->
-            build(meds, logs, settings.clock24h).copy(
+            // ux44 issue 5: one instant per derived state. `now` is snapped to the
+            // minute start so a re-emission inside the SAME minute re-derives a
+            // byte-identical countdown; only a real minute change can alter it.
+            val now = ZonedDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
+            build(meds, logs, settings.clock24h, now).copy(
                 welcomeDismissed = settings.welcomeDismissed,
                 batteryOptDismissed = settings.batteryOptDismissed,
                 highlightedSlots = planSlots.value,
@@ -174,13 +205,28 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())
 
+    /**
+     * ux44 issue 5 (usability, sev3): [now] is an ARGUMENT, not a clock read. `build`
+     * ran on every emission (a settings write, a log write, the 30s tick), and each of
+     * those reads `now` a few milliseconds apart — which is precisely how one 8:00 PM
+     * slot rendered as 2h 46m and then 2h 43m. One instant per derived state, taken by
+     * the stream that owns the emission, is what makes the countdown stable.
+     */
     private fun build(
         meds: List<Medication>,
         logs: List<com.hefner.pillo.domain.DoseLog>,
         clock24h: Boolean,
+        now: ZonedDateTime,
     ): HomeState {
-        val zone = ZoneId.systemDefault()
-        val now = ZonedDateTime.now(zone)
+        val zone = now.zone
+        // ux44 issue 3: live alarm health, read per derivation — never `remember`ed in
+        // the composable, where it could neither re-check a grant the user made after
+        // the first composition nor be asserted anywhere but on-device.
+        val alarmBlockedNow = alarmBlockedByBattery()
+        // ux44 issue 1: the ONE source for Home's "Next alarm" — the live armed instant
+        // the scheduler holds, so the claim dies the moment the alarm does. The
+        // derivation itself is [nextAlarmSlotOf]: pure, so the rule is unit-testable.
+        val nextAlarmSlot = nextAlarmSlotOf(armedNextFireMillis(), now)
         val today = now.toLocalDate()
         val nowMillis = now.toInstant().toEpochMilli()
 
@@ -223,20 +269,20 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             .map { (bucket, list) -> DoseGroup(bucket, list) }
             .sortedBy { g -> g.items.minOf { it.slotMillis } }
 
-        val next = meds.asSequence()
-            .map { it.schedule.nextOccurrenceAfter(now) }
-            .filterNotNull()
-            .minOrNull()
-        // ux31 F3: armed label now reads "Due in 45m · 2:15 PM" (countdown prefix +
-        // clock time). Recomputed on every 30s tick, so it genuinely ticks down.
-        val nextLabel = next?.let {
-            val mins = Duration.between(now, it).toMinutes()
-            val due = when {
-                mins < 1 -> "Due now"
-                mins < 60 -> "Due in ${mins}m"
-                else -> "Due in ${mins / 60}h ${mins % 60}m"
+        // ux44 issue 1 (usability, sev5) + issue 5 (usability, sev3): the readout was
+        // derived by re-walking every schedule against `now` INSIDE build(), which is
+        // called on every emission (DB write, settings change, tick). That had two
+        // symptoms the harness caught: (a) Home claimed "Due in 2h 46m · 8:00 PM" from a
+        // schedule that no alarm was armed for — the claim came from the schedule, not
+        // from the OS — and (b) the same slot rendered as 2h 46m, then 2h 43m, because
+        // `now` moved inside the derivation. Both go away by sourcing the instant from
+        // the SCHEDULER (the one thing that knows whether an alarm is live) and by
+        // deriving the label from whole minutes at a tick boundary.
+        val nextSlot = nextAlarmSlot
+        val nextLabel = nextSlot?.let { slot ->
+            DueCountdown.lines(slot, now, clock24h).let { (head, countdown) ->
+                if (countdown == null) head else "$countdown · $head"
             }
-            "$due · ${com.hefner.pillo.ui.util.TimeFmt.format(it.toLocalTime(), clock24h)}"
         }
 
         val days: List<DayAdherence> = Adherence.windowDays(meds, logs, today, zone)
@@ -259,6 +305,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             loading = false,
             groups = groups,
             nextLabel = nextLabel,
+            // ux44 issue 3: the guard facts, read at derivation time so a grant that
+            // happened after the last composition still changes the answer immediately.
+            alarmBlocked = alarmBlockedNow,
+            alarmBlockedDismissedToday = dismissedToday(KEY_ALARM_DISMISS),
+            missedDismissedToday = dismissedToday(KEY_MISSED_DISMISS),
             refillMeds = meds.filter { StockLogic.needsRefill(it.stockTrackingEnabled, it.stockCount, it.refillThreshold) },
             prnMeds = meds.filter { it.schedule.type == com.hefner.pillo.domain.ScheduleType.PRN },
             streak = Adherence.currentStreak(days),
@@ -308,11 +359,57 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         return skipped
     }
 
+    /**
+     * ux44 issue 1 (usability, sev5): Home's "Next alarm" is a claim about a LIVE
+     * alarm, so it is derived from the armed instant the scheduler holds, not from a
+     * schedule walk that ignores whether the OS was ever given one. Pure and testable:
+     * a stale instant (already past) returns null, which renders "None scheduled" — the
+     * honest empty state the harness never got to see.
+     */
+    fun nextAlarmSlotOf(armedNextMillis: Long?, now: ZonedDateTime): Long? =
+        armedNextMillis?.takeIf { it > now.toInstant().toEpochMilli() }
+
+    /**
+     * ux44 issue 1: the live armed instant, delegated to the scheduler's persisted
+     * record so it survives a process restart. Wrapped so a missing container can never
+     * fail a Home render.
+     */
+    private fun armedNextFireMillis(): Long? =
+        runCatching { container.scheduler.armedNextFireMillis() }.getOrNull()
+
+    /** ux44 issue 3: the app-wide battery/doze verdict behind Home's attention card. */
+    private fun alarmBlockedByBattery(): Boolean =
+        runCatching { (getApplication<PilloApp>()).container.alarmBlockedByBattery }.getOrDefault(false)
+
+    /**
+     * ux44 issue 3 (usability, ranked #1 / sev 8.0): dismissal was a permanent boolean
+     * — which is why "Alarms may be blocked" could reappear after the user granted the
+     * exemption (its guard re-read the system on every composition and never trusted the
+     * flag) while "Missed yesterday" could be silenced forever. Dismissal is now PER
+     * DAY: the card stops interrupting today and returns tomorrow if the condition is
+     * still true. The condition itself is re-read at derivation time, not snapshotted.
+     */
+    private val dismissPrefs = getApplication<Application>()
+        .getSharedPreferences("pillo_home_dismissals", android.content.Context.MODE_PRIVATE)
+
+    private fun dismissedToday(key: String): Boolean =
+        dismissPrefs.getString(key + "_day", null) == LocalDate.now().toString()
+
+    /** Records today's dismissal for [key]; a new day makes the card eligible again. */
+    private fun dismissToday(key: String) {
+        dismissPrefs.edit().putString(key + "_day", LocalDate.now().toString()).apply()
+    }
+
     private fun statusFor(slotMillis: Long, log: com.hefner.pillo.domain.DoseLog?, now: ZonedDateTime): DoseUiStatus {
         if (log != null) {
             return when (log.action) {
                 DoseAction.SKIPPED -> DoseUiStatus.SKIPPED
-                DoseAction.EXPIRED -> DoseUiStatus.SKIPPED
+                // ux44 issue 2 (usability, sev5) — the honest DoseLog semantics are
+                // PRESERVED, and one more of them becomes visible: EXPIRED is the
+                // alarm's own 30-minute cap, written when nobody answered. It is not
+                // the user's Skip decision, and folding it into "Skipped" let a ring
+                // the user never touched read as a deliberate no. The row says EXPIRED.
+                DoseAction.EXPIRED -> DoseUiStatus.EXPIRED
                 DoseAction.TAKEN ->
                     if (log.actionAt > slotMillis + 60 * 60_000L) DoseUiStatus.LATE else DoseUiStatus.TAKEN
                 // ux39 issue 2 (5): SNOOZED reads SNOOZED. The slot is still pending —
@@ -434,5 +531,23 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** ux31 F1b: persist dismissal of the battery-optimization warning banner. */
     fun dismissBatteryOpt() {
         viewModelScope.launch { container.settings.setBatteryOptDismissed(true) }
+        // ux44 issue 3 (usability, ranked #1 / sev 8.0): the permanent flag is gone as
+        // the guard. A day-scoped record is written alongside it so the old persisted
+        // value keeps working (no regression) while the card's guard is the day rule.
+        dismissToday(KEY_ALARM_DISMISS)
     }
+
+    /**
+     * ux44 issue 3 (usability, ranked #1 / sev 8.0): dismiss the attention card for
+     * today. `kind` is [HomeAttention.ALARM_BLOCKED] or [HomeAttention.UNLOGGED_YESTERDAY];
+     * an unknown kind is a no-op rather than a silent wrong-key write.
+     */
+    fun dismissAttention(kind: HomeAttention) {
+        when (kind) {
+            HomeAttention.ALARM_BLOCKED -> dismissBatteryOpt()
+            HomeAttention.UNLOGGED_YESTERDAY -> dismissToday(KEY_MISSED_DISMISS)
+            HomeAttention.NONE -> Unit
+        }
+    }
+
 }
