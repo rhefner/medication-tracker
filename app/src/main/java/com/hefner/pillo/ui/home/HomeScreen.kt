@@ -455,7 +455,11 @@ fun HomeScreen(
                                 modifier = Modifier.padding(end = 10.dp),
                             )
                             Text(
-                                "Missed yesterday (${state.missedYesterday}) - see History",
+                                // ux53/DC-03+08 (delight critic): "see History" is a
+                                // shame-wall signpost; the banner becomes the recovery
+                                // path itself — an instruction, not a verdict. The
+                                // back-fill sheet lives one tap into History.
+                                "Missed yesterday (${state.missedYesterday}) - log it late in History",
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 style = MaterialTheme.typography.bodySmall,
                             )

@@ -103,8 +103,12 @@ fun StatCard(
                 // ux35 F0 (vs play-04): the streak number is this card's yellow
                 // emphasis moment — brand yellow on navy ink at a 7+ day streak,
                 // instead of another flat primaryContainer green.
+                // ux53/DC-08 (runs/iter1/critics/delight.json): on a fresh library
+                // "🔥 0 days" is the one reward mechanism rendered as failure. Zero
+                // reads as an invitation, not a score.
+                val streakLabel = if (shownStreak <= 0) "Start today" else "$shownStreak days"
                 Text(
-                    "🔥 $shownStreak days",
+                    "🔥 $streakLabel",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
