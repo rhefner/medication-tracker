@@ -57,8 +57,16 @@ if present "Add past dose"; then
     sleep 1.5
   fi
   shot "past-dose-date-set"
-  # commit
-  text_tap_any "Save" "Log" "Done" "Add" >/dev/null 2>&1; sleep 2.5
+  # commit -- ux59: the sheet opens scrolled to the med chips; 'Log dose' is
+  # below the fold, so the bare text_tap_any fell through to 'Add' inside the
+  # 'Add past dose' title and REOPENED the sheet (rows=0, summary empty --
+  # runs/ux59/06). Scroll the footer into view and exact-tap it.
+  scroll_to "Log dose" >/dev/null 2>&1
+  local lb; lb=$(tap_x_exact "Log dose")
+  if [ -n "$lb" ]; then S shell input tap $lb >/dev/null 2>&1; else
+    text_tap_any "Save" "Log dose" "Done" >/dev/null 2>&1
+  fi
+  sleep 2.5
   shot "after-backfill-logged"
   AFTER=$(rows); AFTERSUM=$(summary); AFTERBD=$(backdated)
   echo "after backfill: rows=$AFTER back-dated=$AFTERBD summary=[$AFTERSUM]"
@@ -113,7 +121,14 @@ if present "S1DailyOnce"; then
   if present "Log past dose"; then
     tap_text "Log past dose" >/dev/null 2>&1; sleep 2.5
     shot "med-sheet-log-past-dose"
-    text_tap_any "Save" "Log" "Done" "Add" >/dev/null 2>&1; sleep 2.5
+    # ux59: same below-fold commit as the History path -- scroll to the footer
+    # and exact-tap 'Log dose', else 'Add' re-matches the sheet title.
+    scroll_to "Log dose" >/dev/null 2>&1
+    local mb; mb=$(tap_x_exact "Log dose")
+    if [ -n "$mb" ]; then S shell input tap $mb >/dev/null 2>&1; else
+      text_tap_any "Save" "Log dose" "Done" >/dev/null 2>&1
+    fi
+    sleep 2.5
     shot "med-sheet-backfill-committed"
     THIRD=$(rows)
     echo "after med-sheet backfill: rows=$THIRD"

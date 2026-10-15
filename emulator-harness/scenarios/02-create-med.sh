@@ -34,8 +34,12 @@ shot "app-reset-to-empty"
 
 find_add() {
   local a
-  a=$(tap_x "Add your first medication"); [ -z "$a" ] && a=$(tap_x "Add medication")
-  [ -z "$a" ] && { nav Meds >/dev/null 2>&1; a=$(tap_x "Add medication"); }
+  # ux59: exact CTA match first -- the substring locator matched the welcome
+  # paragraph ('Add a medication, pick a schedule...') and the tap hit dead text.
+  a=$(tap_x_exact "Add your first medication")
+  [ -z "$a" ] && a=$(tap_x_exact "Add medication")
+  [ -z "$a" ] && a=$(tap_x "Add your first medication")
+  [ -z "$a" ] && { nav Meds >/dev/null 2>&1; a=$(tap_x_exact "Add medication"); }
   echo "$a"
 }
 ADD=$(find_add); [ -z "$ADD" ] && ADD="459 1900"

@@ -179,6 +179,16 @@ tap_x() {
   _find "$SC_DIR/ui-latest.xml" "$1"
 }
 
+# tap_x_exact <text> : coords of a node whose text EQUALS the needle.
+# ux59: substring locators kept hitting the welcome paragraph instead of the
+# CTA ('Add a medication, pick...' vs 'Add your first medication') and the
+# create-med opener tap landed on dead text -- form never opened (6/6 in
+# runs/ux59/02). Same contract as tap_x.
+tap_x_exact() {
+  dump
+  python3 "$HERE/lib/find_exact.py" "$SC_DIR/ui-latest.xml" "$1" 2>/dev/null
+}
+
 # pkg_of : which package owns the currently focused hierarchy
 pkg_of() {
   dump
