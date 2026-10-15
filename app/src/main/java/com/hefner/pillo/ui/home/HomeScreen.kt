@@ -448,10 +448,13 @@ fun HomeScreen(
             // error-tinted banner that routes to History (where the rows live).
             if (state.missedYesterday > 0) {
                 item(key = "missed-yesterday") {
+                    // ux62 (expert critic r3): errorContainer pink vibrated
+                    // identical to the Late rows' wash — a recovery ACTION now
+                    // wears the action container, not the error family.
                     Card(
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -468,14 +471,14 @@ fun HomeScreen(
                             Icon(
                                 Icons.Default.History,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(end = 10.dp),
                             )
                             Text(
                                 // ux53/DC-03+08: recovery path, not a shame-wall signpost.
                                 // ux61: the verb is the tap — "Log it now" not a route.
                                 "Missed yesterday (${state.missedYesterday}) - tap to log it now",
-                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }

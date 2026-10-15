@@ -74,7 +74,10 @@ fun StatCard(
     ) {
         val statsRow: @Composable RowScope.() -> Unit = {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Adherence", style = MaterialTheme.typography.labelMedium)
+                // ux62 (expert critic r3): bare 'Adherence' next to a 0/2 ring read
+                // as contradiction — the number is the ROLLING WINDOW, not today.
+                // The label now says so.
+                Text("Adherence · 30-day", style = MaterialTheme.typography.labelMedium)
                 // ux44 (empty-state honesty): 0 doses can't be "100%" — show a dash and
                 // let the label say why, per the delight finding on absurd empty stats.
                 if (percent == Adherence.NO_DOSES) {

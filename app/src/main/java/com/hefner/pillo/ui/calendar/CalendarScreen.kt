@@ -426,6 +426,14 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
                                 }
                             }
                         }
+                        // ux62 (expert critic r3): the legend floated with no
+                        // key — readers paired the dots to the wrong day marks.
+                        Text(
+                            "day shade = how much of the day's dose was taken",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
                     }
                 }
             }
