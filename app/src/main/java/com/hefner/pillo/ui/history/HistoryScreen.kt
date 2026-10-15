@@ -217,7 +217,12 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
             // day of the SAME window the streak/percent read (heatDays), brand
             // heat rungs via heatStep, no second adherence source.
             if (state.heatDays.isNotEmpty()) {
-                item(key = "history-heat") { HeatStrip(days = state.heatDays) }
+                // ux61 (expert critics): 30 identical squares on a truly empty
+                // log read as a loading skeleton — the empty-hero carries the
+                // moment; the strip appears with the first datum.
+                if (state.rows.isNotEmpty()) {
+                    item(key = "history-heat") { HeatStrip(days = state.heatDays) }
+                }
             }
             // Med filter chips (All + every med present in history)
             if (state.medOptions.isNotEmpty()) {
@@ -356,7 +361,16 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
             // of a populated log silently deleted the button. The entry belongs to
             // both: any time there is an active med to attribute a dose to, the row
             // is offered; the hero's CTA is reserved for what it can actually do.
-            if (state.pastMedOptions.isNotEmpty()) {
+            // ux61 (expert critics, runs/ux61): primary+secondary both flagged the
+            // doubled 'Add past dose' — hero CTA AND list row on the empty state.
+            // The row only adds information when the hero's CTA is busy with
+            // filters, or when there are rows to sit among.
+            if (state.pastMedOptions.isNotEmpty() &&
+                (
+                    state.rows.isNotEmpty() ||
+                        state.filterMedId != null || state.filterStatus != null
+                    )
+            ) {
                 item(key = "add-past-dose") {
                     AddRow("Add past dose", onClick = { showPastDose = true })
                 }

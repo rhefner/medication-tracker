@@ -114,6 +114,8 @@ import com.hefner.pillo.ui.components.SkeletonPanel
 import com.hefner.pillo.ui.components.panelRow
 import com.hefner.pillo.ui.components.SectionHeader
 import com.hefner.pillo.ui.components.StatCard
+import com.hefner.pillo.ui.theme.BrandYellowDark
+import com.hefner.pillo.ui.theme.BrandYellowOnSurfaceLight
 import com.hefner.pillo.ui.theme.pilloBrand
 import com.hefner.pillo.ui.theme.brandSelectionWash
 import com.hefner.pillo.ui.theme.pilloGroupGap
@@ -413,12 +415,14 @@ fun HomeScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Next alarm", style = MaterialTheme.typography.labelMedium)
                             // ux31 F3a/b: empty state demoted (was SemiBold like an
-                            // armed alarm); armed label (VM) now carries the
-                            // "Due in 45m · 2:15 PM" countdown + clock time.
+                            // armed alarm); armed label (VM) carries the countdown.
+                            // ux61 (expert critic #2): the countdown is THE answer the
+                            // screen exists for — promote it to hero scale; the label
+                            // above shrinks to a true caption.
                             Text(
                                 state.nextLabel ?: "None scheduled",
                                 fontWeight = if (state.nextLabel != null) {
-                                    FontWeight.SemiBold
+                                    FontWeight.Bold
                                 } else {
                                     FontWeight.Normal
                                 },
@@ -427,7 +431,11 @@ fun HomeScreen(
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = if (state.nextLabel != null) {
+                                    MaterialTheme.typography.titleLarge
+                                } else {
+                                    MaterialTheme.typography.bodyMedium
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -447,7 +455,11 @@ fun HomeScreen(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onOpenHistory() },
+                            // ux61 (expert critics round 2, both models): a dead-end
+                            // banner — the tap now opens the back-fill sheet directly,
+                            // yesterday pre-filled by the sheet's default, instead of
+                            // sending the user tab-hunting.
+                            .clickable { showPastDose = true },
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -460,11 +472,9 @@ fun HomeScreen(
                                 modifier = Modifier.padding(end = 10.dp),
                             )
                             Text(
-                                // ux53/DC-03+08 (delight critic): "see History" is a
-                                // shame-wall signpost; the banner becomes the recovery
-                                // path itself — an instruction, not a verdict. The
-                                // back-fill sheet lives one tap into History.
-                                "Missed yesterday (${state.missedYesterday}) - log it late in History",
+                                // ux53/DC-03+08: recovery path, not a shame-wall signpost.
+                                // ux61: the verb is the tap — "Log it now" not a route.
+                                "Missed yesterday (${state.missedYesterday}) - tap to log it now",
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -1065,16 +1075,11 @@ private fun DoseRow(
                 if (stockLeft != null && stockLeft <= dose.med.refillThreshold) {
                     StatusBadge("$stockLeft left", MaterialTheme.colorScheme.error)
                 }
-                IconButton(onClick = onOpen, modifier = Modifier.size(48.dp)) {
-                    // ux47 (vision, runs/ux46/00-home.png): the edit pencil reads as
-                    // heavy black against the blue action language — same quiet-
-                    // affordance treatment as the row's chevron (onSurfaceVariant).
-                    Icon(
-                        Icons.Default.Edit,
-                        contentDescription = "Edit medication",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                // ux61 (expert critics, both models): the row carried FOUR competing
+                // affordances (Take/Skip/pencil/chevron) — "one primary action per
+                // row" violated. The pencil duplicated the detail sheet's own
+                // 'Edit medication' entry (the ux50-verified path); row tap still
+                // opens the sheet, chevron still affirms it.
             }
         }
     }
@@ -1235,8 +1240,15 @@ private fun DoseActionsBlock(
                     // prose — play-04/06 encode status in bounded chips, and the
                     // bare text read as a heading over the Skip action.
                     StatusBadge(
-                        "Missed",
-                        MaterialTheme.colorScheme.error,
+                        // ux61 (expert critic #2, CRITICAL): 'Missed' + live
+                        // Take/Skip read as a paradox — the slot is late but
+                        // still actionable, so the row says 'Late' and reserves
+                        // 'Missed' for the record in History. Round-3: the
+                        // brand's amber pair, NOT tertiary (read pink = same
+                        // as error); amber is the documented warning-adjacent
+                        // accent and is distinct from the red family in both schemes.
+                        "Late",
+                        if (pilloBrand().isDark) BrandYellowDark else BrandYellowOnSurfaceLight,
                         modifier = Modifier.padding(bottom = 2.dp),
                     )
                 }

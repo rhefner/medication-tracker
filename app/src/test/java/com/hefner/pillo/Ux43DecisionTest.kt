@@ -78,7 +78,7 @@ class Ux43DecisionTest {
         assertEquals(BrandHeatRamp, LightBrand.heatRamp)
         assertEquals(BrandHeatRamp, DarkBrand.heatRamp)
         // play-04's four legend captions, owned next to the alphas they describe.
-        assertEquals(listOf("0%", "50%", "99%", "100%"), BrandHeatLabels)
+        assertEquals(listOf("0%", "half", "most", "all"), BrandHeatLabels)
         assertEquals(5, BrandHeatRamp.size)
         // The ramp's own steps are ordered — an intensity ladder that is not monotonic is
         // not a ladder. (The SELECTION rung is a separate, deliberately different number:

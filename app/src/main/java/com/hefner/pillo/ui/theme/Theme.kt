@@ -307,8 +307,11 @@ private val LightPosterMutedInk = Color(0xFFE4E9F6)
  */
 val BrandHeatRamp: List<Float> = listOf(0f, 0.15f, 0.45f, 0.75f, 1f)
 
-/** play-04's four legend captions, owned next to their alphas (ux43). */
-val BrandHeatLabels: List<String> = listOf("0%", "50%", "99%", "100%")
+/** play-04's four legend captions, owned next to their alphas (ux43).
+ * ux61 (expert critics, both models): '99%' read as a bucket that isn't one —
+ * the captions now name the ranges the alpha ramp actually encodes.
+ */
+val BrandHeatLabels: List<String> = listOf("0%", "half", "most", "all")
 
 /** Which ramp rung flips the cell numeral onto the poster's ink. */
 const val HeatInkSwitchAlpha: Float = 0.75f

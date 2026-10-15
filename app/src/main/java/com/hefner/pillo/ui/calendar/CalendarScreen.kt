@@ -178,7 +178,16 @@ fun CalendarScreen(viewModel: CalendarViewModel = viewModel()) {
             // day-sized (28dp) filled circle BEHIND the numeral with a 4-step
             // alpha ramp, so the adherence signal survives a glance.
             item(key = "calendar-card") {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                // ux61 (expert critics): in dark the default card container sat
+                // on the canvas at ~one shade — the primary critic read the
+                // whole grid as "dark grey on dark grey". Lift the grid card a
+                // full container rung in both schemes.
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = androidx.compose.material3.CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ),
+                ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         // Month header — ux27 B2c: 'Today' chip jumps back to the
                         // current month; ux27 B2d: nextMonth is future-bound (VM).
